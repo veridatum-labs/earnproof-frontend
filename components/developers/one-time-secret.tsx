@@ -1,10 +1,15 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import type { ApiKey } from "@/lib/api/generated/v1";
 import { Timestamp } from "@/components/common/timestamp";
 
 import { usePrivacy } from "@/contexts/privacy-context";
+import {
+  useCopyWithExpiration,
+  CopySensitivity,
+  getExpirationText,
+} from "@/lib/clipboard";
 
 export function OneTimeSecret({
   apiKey,
@@ -16,10 +21,15 @@ export function OneTimeSecret({
   onDismiss: () => void;
 }) {
   const { isRedacted } = usePrivacy();
-  const [copyStatus, setCopyStatus] = useState<string | null>(null);
-  const [copyError, setCopyError] = useState<string | null>(null);
   const secretRef = useRef<HTMLInputElement>(null);
   const dismissButtonRef = useRef<HTMLButtonElement>(null);
+
+  // Use clipboard hook with expiration for sensitive secret
+  const { status, error, timeRemaining, copy, manualClear } =
+    useCopyWithExpiration({
+      autoDismissMs: 3000,
+      showCountdown: true,
+    });
 
   // Auto-focus the dismiss button when component mounts
   useEffect(() => {
@@ -38,19 +48,15 @@ export function OneTimeSecret({
 
   const handleCopy = useCallback(async () => {
     if (isRedacted) return;
-    setCopyError(null);
-    setCopyStatus(null);
 
-    try {
-      await navigator.clipboard.writeText(secret);
-      setCopyStatus("Copied to clipboard");
-      
-      // Clear status after 3 seconds
-      setTimeout(() => setCopyStatus(null), 3000);
-    } catch {
-      setCopyError("Failed to copy to clipboard. Please copy manually.");
-    }
-  }, [secret, isRedacted]);
+    await copy({
+      content: secret,
+      sensitivity: CopySensitivity.CRITICAL,
+      label: "API Secret",
+      expirationMs: 2 * 60 * 1000, // 2 minutes for one-time secret
+      securityNote: "Store this securely. It will not be shown again.",
+    });
+  }, [secret, isRedacted, copy]);
 
   const handleSelectAll = useCallback(() => {
     if (isRedacted) return;
@@ -80,7 +86,7 @@ export function OneTimeSecret({
           <p className="mt-1 text-sm text-emerald-200">
             Your API key <strong>{apiKey.name}</strong> has been created. 
             <strong className="block mt-1">This is the only time the secret will be displayed.</strong>
-            Copy it now and store it securely.
+            Copy it now and store it securely. It will be automatically cleared from your clipboard for security.
           </p>
 
           <div className="mt-4 grid gap-3">
@@ -102,18 +108,24 @@ export function OneTimeSecret({
                   onClick={handleCopy}
                   disabled={isRedacted}
                   type="button"
+                  aria-label="Copy API secret to clipboard"
                 >
                   Copy
                 </button>
               </div>
-              {copyStatus && (
+              {status && (
                 <p className="mt-1 text-xs text-emerald-200" aria-live="polite">
-                  {copyStatus}
+                  {status}
+                  {timeRemaining && (
+                    <span className="ml-2 font-semibold">
+                      ({getExpirationText(timeRemaining)})
+                    </span>
+                  )}
                 </p>
               )}
-              {copyError && (
+              {error && (
                 <p className="mt-1 text-xs text-rose-200" role="alert">
-                  {copyError}
+                  {error}
                 </p>
               )}
             </div>
@@ -136,7 +148,15 @@ export function OneTimeSecret({
             </div>
           </div>
 
-          <div className="mt-4">
+          <div className="mt-4 flex gap-2">
+            <button
+              className="h-10 rounded-md border border-emerald-300/30 bg-emerald-300 px-4 text-xs font-semibold text-slate-950 hover:bg-emerald-200 transition"
+              onClick={() => manualClear()}
+              type="button"
+              aria-label="Manually clear clipboard"
+            >
+              Clear Clipboard
+            </button>
             <button
               ref={dismissButtonRef}
               className="h-10 rounded-md border border-emerald-300/30 px-4 text-xs font-semibold text-emerald-100 hover:bg-emerald-300/10 transition"

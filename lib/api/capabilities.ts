@@ -57,6 +57,7 @@ export const CAPABILITY_KEYS = [
   "recurring-income-proofs",
   "payment-receipt-proofs",
   "organization-management",
+  "feature-rollout-visibility",
 ] as const;
 
 export type CapabilityKey = (typeof CAPABILITY_KEYS)[number];
