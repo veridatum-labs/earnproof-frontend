@@ -16,6 +16,7 @@
     "security:malware-scan": "node scripts/security/scan-malware.mjs",
     "security:verify-lockfile": "node scripts/security/verify-lockfile-integrity.js",
     "security:scan-bundle": "node scripts/security/scan-bundle-secrets.mjs",
+    "security:inventory-browser-resources": "node scripts/security/inventory-browser-resources.mjs",
     "lint": "eslint",
     "test": "jest",
     "test:scripts": "node --test tests/security/scan-bundle-secrets.test.mjs",

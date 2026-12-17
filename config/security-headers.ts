@@ -4,6 +4,7 @@ import {
   type EnvLike,
   type PublicEnv,
 } from "../lib/validation/env";
+import { getApprovedConnectOrigins, getApprovedScriptOrigins } from "./browser-resources";
 
 export type SecurityHeader = { key: string; value: string };
 
@@ -84,6 +85,11 @@ export function buildSecurityPolicy(
     ? originOf(env.NEXT_PUBLIC_WEB_VITALS_ENDPOINT)
     : undefined;
 
+  // Get approved script and connect origins from inventory
+  // These ensure that the CSP policy aligns with the reviewed resources list
+  const approvedScriptOrigins = getApprovedScriptOrigins(env);
+  const approvedConnectOrigins = getApprovedConnectOrigins(env);
+
   const nonce = options.nonce;
   const nonceSource = nonce ? `'nonce-${nonce}'` : undefined;
   // `'strict-dynamic'` lets the nonce-bearing Next.js runtime load its own
@@ -91,13 +97,7 @@ export function buildSecurityPolicy(
   // inline event handlers.
   const scriptSrc = unique(["'self'", nonceSource, nonce ? "'strict-dynamic'" : undefined]);
   const styleSrc = unique(["'self'", nonceSource]);
-  const connectSrc = unique([
-    "'self'",
-    appOrigin,
-    apiOrigin,
-    horizonOrigin,
-    vitalsOrigin,
-  ]);
+  const connectSrc = unique(approvedConnectOrigins);
 
   const isHttpsApp = env.NEXT_PUBLIC_APP_URL.startsWith("https://");
   const allowEmbedding = options.allowEmbedding === true;
@@ -180,12 +180,7 @@ export function nextHeaderList(policy: SecurityPolicy): Array<{ key: string; val
 }
 
 export function documentedConnectOrigins(env: PublicEnv): string[] {
-  return unique([
-    new URL(env.NEXT_PUBLIC_APP_URL).origin,
-    new URL(env.NEXT_PUBLIC_API_URL).origin,
-    new URL(env.NEXT_PUBLIC_STELLAR_HORIZON_URL).origin,
-    env.NEXT_PUBLIC_WEB_VITALS_ENDPOINT
-      ? new URL(env.NEXT_PUBLIC_WEB_VITALS_ENDPOINT).origin
-      : undefined,
-  ]);
+  // Return the approved connect origins from the inventory
+  // This ensures documentation stays in sync with actual CSP policy
+  return getApprovedConnectOrigins(env);
 }

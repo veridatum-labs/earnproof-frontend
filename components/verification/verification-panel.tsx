@@ -3,6 +3,7 @@ import { ArtifactExport } from "@/components/proofs/artifact-export";
 import { Timestamp } from "@/components/common/timestamp";
 import { PrintableProofSummary } from "@/components/verification/printable-proof-summary";
 import { ProvenianceChainDisplay } from "@/components/verification/provenance-chain-display";
+import { HashAlgorithmWarning } from "@/components/verification/hash-algorithm-warning";
 import { appConfig } from "@/config/app";
 import { buildCredentialExport, buildVerificationLinkExport } from "@/lib/credentials/export";
 import { hasProvenance } from "@/lib/proofs/provenance-chain";
@@ -103,6 +104,18 @@ export function VerificationPanel({ result }: { result: VerifyProofResponse | nu
         >
           {result.status}
         </div>
+
+        {/* Hash algorithm lifecycle warnings (#397).
+            Shown for non-stable algorithms (pending, deprecated, unsupported).
+            Never changes the proof status or verification result. */}
+        {result.credential && (
+          <div className="mt-4">
+            <HashAlgorithmWarning
+              credentialHash={result.credential.proof.credentialHash}
+              signature={result.credential.proof.signature}
+            />
+          </div>
+        )}
 
         {result.credential && result.proof ? (
           <>
