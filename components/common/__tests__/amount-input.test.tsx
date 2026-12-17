@@ -70,4 +70,67 @@ describe("AmountInput", () => {
     render(<ControlledAmountInput disabled />);
     expect(screen.getByLabelText("Amount")).toBeDisabled();
   });
+
+  describe("with copy control", () => {
+    it("does not render copy control by default", () => {
+      render(<ControlledAmountInput value="12.5" />);
+      expect(screen.queryByRole("button", { name: /Copy amount/ })).not.toBeInTheDocument();
+    });
+
+    it("renders copy control when showCopyControl is true with valid amount", () => {
+      render(<ControlledAmountInput value="12.5" showCopyControl />);
+      expect(screen.getByRole("button", { name: /Copy amount/ })).toBeInTheDocument();
+    });
+
+    it("does not render copy control for empty amount", () => {
+      render(<ControlledAmountInput value="" showCopyControl />);
+      expect(screen.queryByRole("button", { name: /Copy amount/ })).not.toBeInTheDocument();
+    });
+
+    it("does not render copy control when there is a precision error", () => {
+      render(<ControlledAmountInput value="1.12345678" showCopyControl />);
+      expect(screen.queryByRole("button", { name: /Copy amount/ })).not.toBeInTheDocument();
+    });
+
+    it("formats canonical amount with native asset", () => {
+      render(<ControlledAmountInput value="12.5" asset={NATIVE} showCopyControl />);
+      const button = screen.getByRole("button", { name: /Copy amount/ });
+      expect(button).toHaveAttribute("aria-label", expect.stringContaining("XLM:native"));
+      expect(button).toHaveAttribute("aria-label", expect.stringContaining("Stellar Mainnet"));
+    });
+
+    it("formats canonical amount with issued asset", () => {
+      render(<ControlledAmountInput value="12.5" asset={ISSUED} showCopyControl />);
+      const button = screen.getByRole("button", { name: /Copy amount/ });
+      expect(button).toHaveAttribute("aria-label", expect.stringContaining("USDC:GISSUER"));
+    });
+
+    it("respects network parameter for testnet", () => {
+      render(
+        <ControlledAmountInput value="12.5" showCopyControl network="testnet" />
+      );
+      const button = screen.getByRole("button", { name: /Copy amount/ });
+      expect(button).toHaveAttribute("aria-label", expect.stringContaining("Stellar Testnet"));
+    });
+
+    it("respects network parameter for futurenet", () => {
+      render(
+        <ControlledAmountInput value="12.5" showCopyControl network="futurenet" />
+      );
+      const button = screen.getByRole("button", { name: /Copy amount/ });
+      expect(button).toHaveAttribute("aria-label", expect.stringContaining("Stellar Futurenet"));
+    });
+
+    it("formats round amounts without trailing zeros", () => {
+      render(<ControlledAmountInput value="12" showCopyControl />);
+      const button = screen.getByRole("button", { name: /Copy amount/ });
+      expect(button).toHaveAttribute("aria-label", expect.stringContaining("12 XLM"));
+    });
+
+    it("preserves precision in canonical format", () => {
+      render(<ControlledAmountInput value="12.1234567" showCopyControl />);
+      const button = screen.getByRole("button", { name: /Copy amount/ });
+      expect(button).toHaveAttribute("aria-label", expect.stringContaining("12.1234567"));
+    });
+  });
 });

@@ -18,6 +18,7 @@ export const STORAGE_KEYS = {
   PROOF_DRAFTS: 'earnproof.proof-drafts' as const,
   TRANSACTION_OPERATIONS: 'earnproof.transaction-operations' as const,
   QUICKSTART_PROGRESS: 'earnproof.quickstart-progress' as const,
+  CURSOR_BOOKMARKS: 'earnproof.cursor-bookmarks' as const,
 } as const;
 
 export type StorageKey = keyof typeof STORAGE_KEYS;
@@ -50,6 +51,24 @@ export interface PersistedTransactionOperationRef {
   expiresAt: string;
 }
 
+/**
+ * Saved cursor bookmark for returning to a specific position in a paginated table.
+ * Contains server-issued cursor and filter/sort metadata only - no result data.
+ * Cannot cross tenants or users; authorization must be enforced at retrieval.
+ */
+export interface CursorBookmark {
+  id: string;
+  cursor: string;
+  filters: Record<string, string | string[] | number | boolean>;
+  sortKey: string | null;
+  sortDirection: 'ascending' | 'descending';
+  tenant: string;
+  network: 'testnet' | 'public';
+  expiresAt: string;
+  savedAt: string;
+  label?: string;
+}
+
 export interface StorageSchema {
   FORM_DRAFTS: {
     // Keyed by an application-chosen form id (e.g. "create-proof-flow") so
@@ -76,6 +95,12 @@ export interface StorageSchema {
     // QUICKSTART_STEPS) - never an API secret, key id, or request payload.
     data: { completedSteps: string[]; updatedAt: string };
   };
+  CURSOR_BOOKMARKS: {
+    // Keyed by bookmark id; stores server-issued cursors with filter/sort context.
+    // No result data or credentials. Automatically cleaned up when expired.
+    // Authorization verified at retrieval against current tenant/user.
+    data: Record<string, CursorBookmark>;
+  };
 }
 
 // Current versions of each storage schema
@@ -85,6 +110,7 @@ export const CURRENT_VERSIONS: Record<StorageKey, number> = {
   PROOF_DRAFTS: 1,
   TRANSACTION_OPERATIONS: 1,
   QUICKSTART_PROGRESS: 1,
+  CURSOR_BOOKMARKS: 1,
 };
 
 export interface StorageMetadata {
@@ -162,6 +188,10 @@ export const migrations: Record<StorageKey, Record<number, StorageMigration>> = 
     1: (data) => data,
   },
   QUICKSTART_PROGRESS: {
+    // Version 1 is current - no migration needed
+    1: (data) => data,
+  },
+  CURSOR_BOOKMARKS: {
     // Version 1 is current - no migration needed
     1: (data) => data,
   },

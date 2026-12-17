@@ -2,6 +2,8 @@
 
 import { useSyncExternalStore } from "react";
 import { formatDateTimeWithZone, formatRelativeTime } from "@/lib/i18n";
+import { formatCanonicalUtcTimestamp } from "@/lib/utils/clipboard";
+import { CopyControl } from "./copy-control";
 
 /**
  * `useSyncExternalStore`'s snapshot differs between server and client
@@ -36,10 +38,14 @@ function useMounted(): boolean {
  * Used for proof issued/expiry dates, payment dates, issuer timestamps, and
  * API key created/expires/rotated dates — anywhere `formatDateTime` was
  * previously called directly in JSX.
+ *
+ * When `showCopyControl` is true, includes a button to copy the canonical
+ * UTC timestamp to the clipboard.
  */
 export function Timestamp({
   value,
   showRelative = false,
+  showCopyControl = false,
   className,
 }: {
   /** An ISO string, epoch millis, or `Date`. Invalid/missing values render
@@ -49,6 +55,9 @@ export function Timestamp({
    * default: not every call site (e.g. a fixed proof expiry date) wants
    * one, and it costs a client-only render pass. */
   showRelative?: boolean;
+  /** Adds a copy button for the canonical UTC timestamp. Off by default:
+   * not every call site needs it. */
+  showCopyControl?: boolean;
   className?: string;
 }) {
   // The server render and the first client render both see `mounted ===
@@ -74,11 +83,17 @@ export function Timestamp({
 
   const exact = formatDateTimeWithZone(date);
   const relativeLabel = showRelative && mounted ? formatRelativeTime(date) : null;
+  const canonicalUtc = formatCanonicalUtcTimestamp(date);
 
   return (
-    <time className={className} dateTime={date.toISOString()} title={exact}>
-      {exact}
-      {relativeLabel ? <span className="text-slate-400"> ({relativeLabel})</span> : null}
-    </time>
+    <div className={`flex items-center gap-2 ${className || ""}`}>
+      <time dateTime={date.toISOString()} title={exact}>
+        {exact}
+        {relativeLabel ? <span className="text-slate-400"> ({relativeLabel})</span> : null}
+      </time>
+      {showCopyControl && mounted && canonicalUtc && (
+        <CopyControl value={canonicalUtc} label="UTC timestamp" className="ml-auto" />
+      )}
+    </div>
   );
 }

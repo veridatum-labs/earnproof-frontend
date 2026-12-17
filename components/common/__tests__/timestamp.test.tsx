@@ -96,4 +96,53 @@ describe("Timestamp (#151)", () => {
     expect(screen.getByText(/ago/)).toBeInTheDocument();
     jest.useRealTimers();
   });
+
+  describe("with copy control", () => {
+    beforeEach(() => {
+      jest.useFakeTimers();
+      jest.setSystemTime(new Date(MOMENT));
+    });
+
+    afterEach(() => {
+      jest.useRealTimers();
+    });
+
+    it("does not render copy control by default", () => {
+      render(<Timestamp value={MOMENT} />);
+      expect(screen.queryByRole("button", { name: /Copy/ })).not.toBeInTheDocument();
+    });
+
+    it("renders copy control when showCopyControl is true", () => {
+      render(<Timestamp value={MOMENT} showCopyControl />);
+      
+      // The component is client-mounted, so the button should appear
+      act(() => {
+        jest.runOnlyPendingTimers();
+      });
+
+      expect(screen.getByRole("button", { name: /Copy UTC timestamp/ })).toBeInTheDocument();
+    });
+
+    it("does not render copy control on server render (hydration safety)", () => {
+      const html = renderToStaticMarkup(<Timestamp value={MOMENT} showCopyControl />);
+      // Server render should not include the copy button (only appears after mount)
+      expect(html).not.toContain("Copy UTC timestamp");
+    });
+
+    it("copy control shows canonical UTC timestamp", () => {
+      render(<Timestamp value={MOMENT} showCopyControl />);
+      
+      act(() => {
+        jest.runOnlyPendingTimers();
+      });
+
+      const button = screen.getByRole("button", { name: /Copy UTC timestamp/ });
+      expect(button).toHaveAttribute("aria-label", expect.stringContaining(MOMENT));
+    });
+
+    it("does not render copy control for invalid dates", () => {
+      render(<Timestamp value={null} showCopyControl />);
+      expect(screen.queryByRole("button", { name: /Copy/ })).not.toBeInTheDocument();
+    });
+  });
 });

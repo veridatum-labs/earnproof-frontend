@@ -371,6 +371,27 @@
       "retention": "Cached operations are refreshed from the server; kept until cleared.",
       "cleanup": "clearOperations(); invalid shapes are discarded on read.",
       "description": "Cached approval queue for recovery after refresh. Scoped to account and organization."
+    },
+    {
+      "id": "CURSOR_BOOKMARKS",
+      "key": "earnproof.cursor-bookmarks",
+      "match": "exact",
+      "area": "local",
+      "scope": "user",
+      "classification": "user-record",
+      "format": "envelope",
+      "schemaVersion": 1,
+      "owner": "lib/storage/cursor-bookmarks.ts",
+      "accessors": [
+        "lib/storage/cursor-bookmarks.ts",
+        "lib/storage/use-cursor-bookmark.ts",
+        "components/common/cursor-bookmark-controls.tsx",
+        "lib/sessions/logout.ts"
+      ],
+      "retention": "Each bookmark carries expiresAt; default 7 days. Stale bookmarks are dropped on read and cleanup.",
+      "cleanup": "cleanupStaleBookmarks() removes expired entries; clearAllStorage() on logout.",
+      "description": "Saved cursor positions for paginated tables with filter/sort context. No result data or credentials. User-scoped and tenant-network isolated.",
+      "viaDriver": true
     }
   ],
   "retired": [
