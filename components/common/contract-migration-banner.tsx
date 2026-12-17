@@ -26,6 +26,9 @@ import {
   isMigrationStatusForCurrentNetwork,
   resolveStatusPageLink,
   resolveSuccessorGuideLink,
+  getSuccessorReadiness,
+  isInGracePeriod,
+  isTerminal,
   type ContractMigrationStatus,
   type MigrationCapability,
 } from "@/lib/api/contract-migration";
@@ -57,7 +60,25 @@ export function ContractMigrationBanner({
   successorTrustAllowed = true,
 }: ContractMigrationBannerProps) {
   const { isOnline } = useNetworkStatus();
+  const [now, setNow] = useState(Date.now());
+  const countdownIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
+
   const copy = migrationBannerCopy(status);
+
+  // Update countdown every second when in grace period
+  useEffect(() => {
+    if (copy?.countdown && status?.phase === "decommissioned") {
+      countdownIntervalRef.current = setInterval(() => {
+        setNow(Date.now());
+      }, 1000);
+
+      return () => {
+        if (countdownIntervalRef.current) {
+          clearInterval(countdownIntervalRef.current);
+        }
+      };
+    }
+  }, [copy?.countdown, status?.phase]);
 
   if (!copy) {
     return null;
@@ -73,6 +94,10 @@ export function ContractMigrationBanner({
   const showUnverifiedSuccessorNote =
     Boolean(successor) && !trustedSuccessorLink;
 
+  const inGrace = status ? isInGracePeriod(status, now) : false;
+  const isTerminalNow = status ? isTerminal(status, now) : false;
+  const successorReadiness = status ? getSuccessorReadiness(status) : null;
+
   return (
     <div
       role={copy.tone === "danger" ? "alert" : "status"}
@@ -82,6 +107,18 @@ export function ContractMigrationBanner({
     >
       <p className="font-semibold">{copy.title}</p>
       <p className="mt-1">{copy.detail}</p>
+
+      {copy.countdown ? (
+        <p className="mt-2 font-semibold text-sm" data-testid="grace-period-countdown">
+          ⏱️ {copy.countdown}
+        </p>
+      ) : null}
+
+      {copy.actionSummary ? (
+        <p className="mt-1 text-sm opacity-90" data-testid="action-summary">
+          {copy.actionSummary}
+        </p>
+      ) : null}
 
       {copy.readOnly ? (
         <p className="mt-1 font-medium">
@@ -93,6 +130,21 @@ export function ContractMigrationBanner({
         <p className="mt-1 text-xs opacity-90">
           You are offline. This migration status may be out of date until you
           reconnect.
+        </p>
+      ) : null}
+
+      {isTerminalNow && status?.phase === "decommissioned" ? (
+        <p className="mt-2 text-xs opacity-90 font-semibold">
+          This contract has entered a terminal state and is no longer recoverable.
+        </p>
+      ) : null}
+
+      {successorReadiness?.isReady && status?.phase === "decommissioned" ? (
+        <p
+          className="mt-2 text-xs opacity-90 border-t border-current pt-2"
+          data-testid="successor-ready-note"
+        >
+          ✓ Verified successor is ready for migration.
         </p>
       ) : null}
 

@@ -18,6 +18,13 @@ import {
   migrationGateReason,
   resolveStatusPageLink,
   resolveSuccessorGuideLink,
+  parseIso8601Date,
+  getRemainingGracePeriodMs,
+  isInGracePeriod,
+  isTerminal,
+  getDecommissionCountdown,
+  getPermittedActions,
+  getSuccessorReadiness,
   type ContractMigrationStatus,
 } from "../contract-migration";
 
@@ -296,6 +303,20 @@ describe("isWellFormedMigrationStatus — runtime shape guard", () => {
     ).toBe(true);
   });
 
+  it("accepts a well-formed status with grace period fields", () => {
+    const now = Date.now();
+    const futureDate = new Date(now + 7 * 24 * 60 * 60 * 1000).toISOString();
+    expect(
+      isWellFormedMigrationStatus(
+        status({
+          phase: "decommissioned",
+          gracePeriodEndsAt: futureDate,
+          gracePeriodDurationMs: 7 * 24 * 60 * 60 * 1000,
+        }),
+      ),
+    ).toBe(true);
+  });
+
   it("rejects non-objects and missing fields", () => {
     expect(isWellFormedMigrationStatus(null)).toBe(false);
     expect(isWellFormedMigrationStatus({ phase: "stable" })).toBe(false);
@@ -312,6 +333,275 @@ describe("isWellFormedMigrationStatus — runtime shape guard", () => {
         successor: { contractId: OTHER_CONTRACT_ID, verified: "yes" },
       }),
     ).toBe(false);
+  });
+
+  it("rejects grace period fields with wrong types", () => {
+    expect(
+      isWellFormedMigrationStatus({
+        ...status(),
+        gracePeriodEndsAt: 12345, // Should be string
+      }),
+    ).toBe(false);
+    expect(
+      isWellFormedMigrationStatus({
+        ...status(),
+        gracePeriodDurationMs: "7 days", // Should be number
+      }),
+    ).toBe(false);
+  });
+});
+
+describe("contract-migration: decommission grace periods (#391)", () => {
+  it("parses valid ISO-8601 dates correctly", () => {
+    const now = Date.now();
+    const futureDate = new Date(now + 1000).toISOString();
+    const parsed = parseIso8601Date(futureDate, now);
+    expect(parsed).toBeCloseTo(now + 1000, -2);
+  });
+
+  it("rejects dates in the distant future (clock skew guard)", () => {
+    const now = Date.now();
+    const farFuture = new Date(now + 10 * 60 * 1000).toISOString(); // 10 minutes in future
+    const parsed = parseIso8601Date(farFuture, now);
+    expect(parsed).toBeNull();
+  });
+
+  it("rejects invalid ISO-8601 strings", () => {
+    expect(parseIso8601Date("not a date")).toBeNull();
+    expect(parseIso8601Date("")).toBeNull();
+    expect(parseIso8601Date(undefined)).toBeNull();
+  });
+
+  it("calculates remaining grace period correctly", () => {
+    const now = Date.now();
+    const endsAt = new Date(now + 48 * 60 * 60 * 1000).toISOString(); // 48 hours
+
+    const remaining = getRemainingGracePeriodMs(
+      status({ phase: "decommissioned", gracePeriodEndsAt: endsAt }),
+      now,
+    );
+
+    expect(remaining).toBeGreaterThan(47 * 60 * 60 * 1000); // Should be ~48 hours
+    expect(remaining).toBeLessThanOrEqual(48 * 60 * 60 * 1000);
+  });
+
+  it("returns null for expired grace period", () => {
+    const now = Date.now();
+    const pastDate = new Date(now - 1000).toISOString();
+
+    const remaining = getRemainingGracePeriodMs(
+      status({ phase: "decommissioned", gracePeriodEndsAt: pastDate }),
+      now,
+    );
+
+    expect(remaining).toBeNull();
+  });
+
+  it("returns null when not in decommissioned phase", () => {
+    const now = Date.now();
+    const endsAt = new Date(now + 48 * 60 * 60 * 1000).toISOString();
+
+    for (const phase of ["stable", "preparing", "migrating", "replaced"] as const) {
+      const remaining = getRemainingGracePeriodMs(
+        status({ phase, gracePeriodEndsAt: endsAt }),
+        now,
+      );
+      expect(remaining).toBeNull();
+    }
+  });
+
+  it("checks if contract is in active grace period", () => {
+    const now = Date.now();
+    const futureEnd = new Date(now + 48 * 60 * 60 * 1000).toISOString();
+    const pastEnd = new Date(now - 1000).toISOString();
+
+    expect(
+      isInGracePeriod(status({ phase: "decommissioned", gracePeriodEndsAt: futureEnd }), now),
+    ).toBe(true);
+    expect(
+      isInGracePeriod(status({ phase: "decommissioned", gracePeriodEndsAt: pastEnd }), now),
+    ).toBe(false);
+    expect(isInGracePeriod(status({ phase: "stable" }), now)).toBe(false);
+  });
+
+  it("detects terminal state after grace period expiry", () => {
+    const now = Date.now();
+    const pastEnd = new Date(now - 1000).toISOString();
+
+    expect(
+      isTerminal(status({ phase: "decommissioned", gracePeriodEndsAt: pastEnd }), now),
+    ).toBe(true);
+  });
+
+  it("treats non-decommissioned phases as non-terminal", () => {
+    const now = Date.now();
+
+    for (const phase of ["stable", "preparing", "migrating", "replaced"] as const) {
+      expect(isTerminal(status({ phase }), now)).toBe(false);
+    }
+  });
+
+  it("generates human-readable countdown strings", () => {
+    const now = Date.now();
+
+    // 2 days, 3 hours remaining
+    const twoAndHalf = new Date(now + 2.5 * 24 * 60 * 60 * 1000).toISOString();
+    expect(
+      getDecommissionCountdown(
+        status({ phase: "decommissioned", gracePeriodEndsAt: twoAndHalf }),
+        now,
+      ),
+    ).toMatch(/2 days/);
+
+    // 3 hours, 30 minutes remaining
+    const threeHours = new Date(now + 3.5 * 60 * 60 * 1000).toISOString();
+    expect(
+      getDecommissionCountdown(
+        status({ phase: "decommissioned", gracePeriodEndsAt: threeHours }),
+        now,
+      ),
+    ).toMatch(/3 hours/);
+
+    // 45 minutes remaining
+    const fourtyFive = new Date(now + 45 * 60 * 1000).toISOString();
+    expect(
+      getDecommissionCountdown(
+        status({ phase: "decommissioned", gracePeriodEndsAt: fourtyFive }),
+        now,
+      ),
+    ).toMatch(/45 minutes/);
+
+    // Less than 1 minute
+    const almostExpired = new Date(now + 30 * 1000).toISOString();
+    expect(
+      getDecommissionCountdown(
+        status({ phase: "decommissioned", gracePeriodEndsAt: almostExpired }),
+        now,
+      ),
+    ).toMatch(/Less than 1 minute/);
+  });
+
+  it("returns null countdown for expired or missing grace period", () => {
+    const now = Date.now();
+
+    expect(getDecommissionCountdown(status({ phase: "decommissioned" }), now)).toBeNull();
+    expect(
+      getDecommissionCountdown(
+        status({ phase: "decommissioned", gracePeriodEndsAt: new Date(now - 1000).toISOString() }),
+        now,
+      ),
+    ).toBeNull();
+  });
+
+  it("summarizes permitted actions for each migration phase", () => {
+    const stable = getPermittedActions(status({ phase: "stable" }));
+    expect(stable.canRead).toBe(true);
+    expect(stable.canWrite).toBe(true);
+    expect(stable.canExport).toBe(true);
+
+    const preparing = getPermittedActions(status({ phase: "preparing" }));
+    expect(preparing.canRead).toBe(true);
+    expect(preparing.canWrite).toBe(true);
+    expect(preparing.canExport).toBe(true);
+
+    const migrating = getPermittedActions(status({ phase: "migrating" }));
+    expect(migrating.canRead).toBe(true);
+    expect(migrating.canWrite).toBe(false);
+    expect(migrating.canExport).toBe(false);
+
+    const decommissioned = getPermittedActions(status({ phase: "decommissioned" }));
+    expect(decommissioned.canRead).toBe(true);
+    expect(decommissioned.canWrite).toBe(false);
+    expect(decommissioned.canExport).toBe(true);
+    expect(decommissioned.actionSummary).toMatch(/Export/i);
+
+    const replaced = getPermittedActions(status({ phase: "replaced" }));
+    expect(replaced.canRead).toBe(true);
+    expect(replaced.canWrite).toBe(false);
+  });
+
+  it("distinguishes permitted actions between grace period and terminal states", () => {
+    const now = Date.now();
+
+    const inGrace = getPermittedActions(
+      status({
+        phase: "decommissioned",
+        gracePeriodEndsAt: new Date(now + 48 * 60 * 60 * 1000).toISOString(),
+      }),
+    );
+    expect(inGrace.canExport).toBe(true);
+    expect(inGrace.actionSummary).toMatch(/grace period/i);
+
+    const terminal = getPermittedActions(
+      status({
+        phase: "decommissioned",
+        gracePeriodEndsAt: new Date(now - 1000).toISOString(),
+      }),
+    );
+    expect(terminal.canRead).toBe(false);
+    expect(terminal.canExport).toBe(false);
+    expect(terminal.actionSummary).toMatch(/Grace period has expired/i);
+  });
+
+  it("checks successor readiness", () => {
+    const noSuccessor = getSuccessorReadiness(status());
+    expect(noSuccessor.isAvailable).toBe(false);
+    expect(noSuccessor.isReady).toBe(false);
+
+    const unverified = getSuccessorReadiness(
+      status({
+        successor: { contractId: OTHER_CONTRACT_ID, verified: false },
+      }),
+    );
+    expect(unverified.isAvailable).toBe(true);
+    expect(unverified.isVerified).toBe(false);
+    expect(unverified.isReady).toBe(false);
+
+    const verified = getSuccessorReadiness(
+      status({
+        successor: {
+          contractId: OTHER_CONTRACT_ID,
+          verified: true,
+          migrationGuideUrl: "https://example.com/migrate",
+        },
+      }),
+    );
+    expect(verified.isAvailable).toBe(true);
+    expect(verified.isVerified).toBe(true);
+    expect(verified.isReady).toBe(true);
+  });
+
+  it("includes countdown in banner copy when in grace period", () => {
+    const now = Date.now();
+    const futureEnd = new Date(now + 48 * 60 * 60 * 1000).toISOString();
+
+    const copy = migrationBannerCopy(
+      status({
+        phase: "decommissioned",
+        gracePeriodEndsAt: futureEnd,
+      }),
+    );
+
+    expect(copy).not.toBeNull();
+    expect(copy?.countdown).toBeDefined();
+    expect(copy?.countdown).toMatch(/remaining/i);
+    expect(copy?.tone).toBe("danger");
+  });
+
+  it("includes terminal state message after grace period expires", () => {
+    const now = Date.now();
+    const pastEnd = new Date(now - 1000).toISOString();
+
+    const copy = migrationBannerCopy(
+      status({
+        phase: "decommissioned",
+        gracePeriodEndsAt: pastEnd,
+      }),
+    );
+
+    expect(copy).not.toBeNull();
+    expect(copy?.title).toMatch(/fully decommissioned/i);
+    expect(copy?.countdown).toBeUndefined();
   });
 });
 

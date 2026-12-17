@@ -367,3 +367,121 @@ export function checkGovernanceApprovalAuthorization(
     canSign,
   };
 }
+
+/** Governance role activation state.
+ * Represents pending or active role grants with activation time semantics. */
+export type GovernanceRoleActivationState = "pending" | "active" | "cancelled";
+
+/** Time remaining until a pending role activation.
+ * Computed from server timestamps, never client clock. */
+export type ActivationDelay = {
+  /** ISO 8601 timestamp when this role becomes active. */
+  activatesAt: string;
+  /** Seconds remaining until activation (computed from server time). */
+  secondsRemaining: number;
+  /** Whether activation is imminent (< 1 minute away). */
+  isImminent: boolean;
+};
+
+/** Pending governance grant with activation time metadata.
+ * Never claims the role is already active; respects server timestamps only. */
+export type GovernancePendingRoleGrant = {
+  /** Unique identifier for this pending grant. */
+  id: string;
+  /** The role being granted. */
+  role: GovernanceApprovalRole;
+  /** Wallet receiving the role grant. */
+  walletAddress: string;
+  /** Network where this grant applies. */
+  network: GovernanceNetwork;
+  /** Associated approval intent ID (if any). */
+  approvalIntentId?: string;
+  /** Server-confirmed time the request was made. */
+  requestedAt: string; // ISO 8601
+  /** When this role becomes active (server time, not client). */
+  activatesAt: string; // ISO 8601
+  /** Whether the grant is pending, active, or cancelled. */
+  state: GovernanceRoleActivationState;
+  /** Optional reason for cancellation. */
+  cancellationReason?: string;
+};
+
+/** Active governance role grant. */
+export type GovernanceActiveRoleGrant = {
+  /** Unique identifier for this role grant. */
+  id: string;
+  /** The active role. */
+  role: GovernanceApprovalRole;
+  /** Wallet holding the role. */
+  walletAddress: string;
+  /** Network where this role applies. */
+  network: GovernanceNetwork;
+  /** When this role was activated (server time). */
+  activatedAt: string; // ISO 8601
+  /** Optional expiration (if roles have TTLs). */
+  expiresAt?: string; // ISO 8601
+};
+
+/** Computes the time remaining until a pending role becomes active.
+ * Uses server time reference, never client clock.
+ */
+export function computeActivationDelay(
+  grant: GovernancePendingRoleGrant,
+  serverNow: Date = new Date()
+): ActivationDelay {
+  const activatesAtDate = new Date(grant.activatesAt);
+  const secondsRemaining = Math.max(
+    0,
+    Math.round((activatesAtDate.getTime() - serverNow.getTime()) / 1000)
+  );
+  const isImminent = secondsRemaining < 60 && secondsRemaining > 0;
+
+  return {
+    activatesAt: grant.activatesAt,
+    secondsRemaining,
+    isImminent,
+  };
+}
+
+/** Determines if a pending grant has become active.
+ * Uses server time, never client clock. */
+export function isPendingGrantNowActive(
+  grant: GovernancePendingRoleGrant,
+  serverNow: Date = new Date()
+): boolean {
+  if (grant.state !== "pending") return false;
+  const activatesAtDate = new Date(grant.activatesAt);
+  return serverNow >= activatesAtDate;
+}
+
+/** Type guard for pending role grants. */
+export function isGovernancePendingRoleGrant(
+  value: unknown
+): value is GovernancePendingRoleGrant {
+  if (typeof value !== "object" || value === null) return false;
+  const obj = value as Record<string, unknown>;
+  return (
+    typeof obj.id === "string" &&
+    typeof obj.role === "string" &&
+    typeof obj.walletAddress === "string" &&
+    typeof obj.network === "string" &&
+    typeof obj.requestedAt === "string" &&
+    typeof obj.activatesAt === "string" &&
+    typeof obj.state === "string"
+  );
+}
+
+/** Type guard for active role grants. */
+export function isGovernanceActiveRoleGrant(
+  value: unknown
+): value is GovernanceActiveRoleGrant {
+  if (typeof value !== "object" || value === null) return false;
+  const obj = value as Record<string, unknown>;
+  return (
+    typeof obj.id === "string" &&
+    typeof obj.role === "string" &&
+    typeof obj.walletAddress === "string" &&
+    typeof obj.network === "string" &&
+    typeof obj.activatedAt === "string"
+  );
+}

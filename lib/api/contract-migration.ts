@@ -79,6 +79,18 @@ export type ContractMigrationStatus = {
   /** Public status/announcement page. Safe to show regardless of successor trust. */
   statusPageUrl?: string;
   successor?: SuccessorContract;
+  /**
+   * Decommission grace period: when the grace period for decommissioned contracts
+   * ends (ISO-8601). After this, the contract is fully terminal and cannot be
+   * recovered. During the grace period, limited read-only access and data export
+   * operations remain available.
+   */
+  gracePeriodEndsAt?: string;
+  /**
+   * Optional hint about the grace period duration in milliseconds. Useful for
+   * estimating remaining time if gracePeriodEndsAt is unavailable.
+   */
+  gracePeriodDurationMs?: number;
 };
 
 export type MigrationCapability = "read" | "write";
@@ -272,6 +284,10 @@ export type MigrationBannerCopy = {
   title: string;
   detail: string;
   readOnly: boolean;
+  /** Optional countdown text for grace periods. */
+  countdown?: string;
+  /** Optional summary of permitted actions. */
+  actionSummary?: string;
 };
 
 /**
@@ -309,7 +325,32 @@ export function migrationBannerCopy(
           "Writes are paused while state is transferred. Read-only access remains available and your data is unchanged.",
         readOnly,
       };
-    case "decommissioned":
+    case "decommissioned": {
+      const isTerminalNow = isTerminal(status);
+      const countdown = getDecommissionCountdown(status);
+      const inGrace = isInGracePeriod(status);
+
+      if (isTerminalNow) {
+        return {
+          tone: "danger",
+          title: "This contract has been fully decommissioned.",
+          detail: "The grace period has expired. This contract is no longer accessible.",
+          readOnly: true,
+        };
+      }
+
+      if (inGrace && countdown) {
+        return {
+          tone: "danger",
+          title: "This contract is decommissioned and in grace period.",
+          detail:
+            "Writes are disabled. Export your data and migrate to the successor contract before the grace period expires.",
+          readOnly: true,
+          countdown,
+          actionSummary: "Export data and prepare for migration.",
+        };
+      }
+
       return {
         tone: "danger",
         title: "This contract has been decommissioned.",
@@ -317,6 +358,7 @@ export function migrationBannerCopy(
           "Writes are disabled and no longer accepted. Read-only access remains available for existing data.",
         readOnly,
       };
+    }
     case "replaced":
       return {
         tone: "danger",
@@ -356,6 +398,340 @@ export function isMigrationStatusFresh(fetchedAt: number | null, now: number = D
     return false;
   }
   return age < MIGRATION_STATUS_MAX_AGE_MS;
+}
+
+/**
+ * Decommission grace period utilities (#391).
+ * =============================================
+ *
+ * When a contract is decommissioned, operators have a grace period to:
+ * - Export existing data
+ * - Migrate to the successor contract
+ * - Complete read-only operations
+ *
+ * After the grace period expires, the contract enters a terminal state.
+ */
+
+/**
+ * Parses an ISO-8601 timestamp, with tamper protection: dates in the future
+ * (beyond a reasonable clock-skew tolerance) are treated as invalid to prevent
+ * UI state from being manipulated. Timestamps exactly at or slightly in the
+ * past are accepted; this allows for clock skew and latency.
+ */
+export function parseIso8601Date(value: string | undefined, now: number = Date.now()): number | null {
+  if (!value || typeof value !== "string") {
+    return null;
+  }
+  let parsed: number;
+  try {
+    parsed = new Date(value).getTime();
+  } catch {
+    return null;
+  }
+  if (!Number.isFinite(parsed)) {
+    return null;
+  }
+  // Reject timestamps more than 5 minutes in the future (clock skew guard).
+  const clockSkewTolerance = 5 * 60 * 1000;
+  if (parsed > now + clockSkewTolerance) {
+    return null;
+  }
+  return parsed;
+}
+
+/**
+ * Remaining grace period in milliseconds, or null if:
+ * - No grace period is configured
+ * - The grace period has expired
+ * - The timestamps cannot be parsed (clock skew/tampering)
+ */
+export function getRemainingGracePeriodMs(
+  status: ContractMigrationStatus | null | undefined,
+  now: number = Date.now(),
+): number | null {
+  if (!isSupportedMigrationStatus(status)) {
+    return null;
+  }
+  if (status.phase !== "decommissioned") {
+    return null;
+  }
+  const endsAt = parseIso8601Date(status.gracePeriodEndsAt, now);
+  if (endsAt === null) {
+    return null;
+  }
+  const remaining = endsAt - now;
+  if (remaining <= 0) {
+    return null; // Grace period has expired.
+  }
+  return remaining;
+}
+
+/**
+ * True when the contract is in an active decommission grace period where
+ * limited operations (data export, read-only access) remain available before
+ * the contract becomes fully terminal.
+ */
+export function isInGracePeriod(
+  status: ContractMigrationStatus | null | undefined,
+  now: number = Date.now(),
+): boolean {
+  return getRemainingGracePeriodMs(status, now) !== null;
+}
+
+/**
+ * True when the contract has exited its grace period and entered a terminal
+ * state (no recovery possible, all operations including reads may be blocked).
+ */
+export function isTerminal(
+  status: ContractMigrationStatus | null | undefined,
+  now: number = Date.now(),
+): boolean {
+  if (!isSupportedMigrationStatus(status)) {
+    return false;
+  }
+  if (status.phase !== "decommissioned") {
+    return false;
+  }
+  // Terminal if a grace period was specified but has expired.
+  if (status.gracePeriodEndsAt !== undefined) {
+    return getRemainingGracePeriodMs(status, now) === null;
+  }
+  // If no grace period was specified, treat as terminal after a default
+  // threshold (e.g., 30 days from effectiveAt).
+  if (status.effectiveAt) {
+    const effectiveAt = parseIso8601Date(status.effectiveAt, now);
+    if (effectiveAt !== null) {
+      const DEFAULT_GRACE_PERIOD_MS = 30 * 24 * 60 * 60 * 1000; // 30 days
+      return now - effectiveAt > DEFAULT_GRACE_PERIOD_MS;
+    }
+  }
+  return false;
+}
+
+/**
+ * Human-readable countdown string (e.g., "2 days, 3 hours remaining").
+ * Returns null if no active grace period or if countdown cannot be computed.
+ *
+ * Countdown precision degrades at larger timescales: days are shown down to
+ * single-digit precision, hours are shown with single-digit precision below
+ * 1 day, and minutes are shown below 1 hour.
+ */
+export function getDecommissionCountdown(
+  status: ContractMigrationStatus | null | undefined,
+  now: number = Date.now(),
+): string | null {
+  const remainingMs = getRemainingGracePeriodMs(status, now);
+  if (remainingMs === null) {
+    return null;
+  }
+
+  const seconds = Math.floor(remainingMs / 1000);
+  const minutes = Math.floor(seconds / 60);
+  const hours = Math.floor(minutes / 60);
+  const days = Math.floor(hours / 24);
+
+  if (days > 0) {
+    const remainingHours = hours % 24;
+    if (days === 1) {
+      return remainingHours === 0
+        ? "1 day remaining"
+        : `1 day, ${remainingHours} hour${remainingHours === 1 ? "" : "s"} remaining`;
+    }
+    return remainingHours === 0
+      ? `${days} days remaining`
+      : `${days} days, ${remainingHours} hour${remainingHours === 1 ? "" : "s"} remaining`;
+  }
+
+  if (hours > 0) {
+    const remainingMinutes = minutes % 60;
+    return remainingMinutes === 0
+      ? `${hours} hour${hours === 1 ? "" : "s"} remaining`
+      : `${hours} hour${hours === 1 ? "" : "s"}, ${remainingMinutes} minute${remainingMinutes === 1 ? "" : "s"} remaining`;
+  }
+
+  if (minutes > 0) {
+    return `${minutes} minute${minutes === 1 ? "" : "s"} remaining`;
+  }
+
+  return "Less than 1 minute remaining";
+}
+
+/**
+ * Permitted actions summary during a decommission grace period.
+ * Describes which capabilities are available and what actions should be prioritized.
+ */
+export type PermittedActions = {
+  /** Whether data export / read operations are still available. */
+  canExport: boolean;
+  /** Whether basic reads are available. */
+  canRead: boolean;
+  /** Whether any writes are permitted (normally false during decommission). */
+  canWrite: boolean;
+  /** User-facing summary of what to do before grace period expires. */
+  actionSummary: string;
+};
+
+/**
+ * Summary of which actions remain permitted given the current migration state.
+ * Always returns a result even for unsupported/null statuses (permissive by default).
+ */
+export function getPermittedActions(
+  status: ContractMigrationStatus | null | undefined,
+): PermittedActions {
+  if (!isSupportedMigrationStatus(status)) {
+    // Unsupported/null: assume nothing is restricted.
+    return {
+      canExport: true,
+      canRead: true,
+      canWrite: true,
+      actionSummary: "No migration in progress.",
+    };
+  }
+
+  const canRead = canPerform(status, "read");
+  const canWrite = canPerform(status, "write");
+
+  switch (status.phase) {
+    case "stable":
+      return {
+        canExport: true,
+        canRead: true,
+        canWrite: true,
+        actionSummary: "All operations are available.",
+      };
+
+    case "preparing":
+      return {
+        canExport: true,
+        canRead: true,
+        canWrite: true,
+        actionSummary:
+          "All operations remain available. Migration will begin soon — finish and export any in-progress work.",
+      };
+
+    case "migrating":
+      return {
+        canExport: false,
+        canRead: true,
+        canWrite: false,
+        actionSummary:
+          "Read-only access is available. Writes are paused during state transfer. Check the status page for updates.",
+      };
+
+    case "decommissioned": {
+      const inGrace = isInGracePeriod(status);
+      const isTerminalNow = isTerminal(status);
+
+      if (isTerminalNow) {
+        return {
+          canExport: false,
+          canRead: false,
+          canWrite: false,
+          actionSummary: "Grace period has expired. This contract is fully decommissioned and no longer accessible.",
+        };
+      }
+
+      if (inGrace) {
+        return {
+          canExport: true,
+          canRead: true,
+          canWrite: false,
+          actionSummary:
+            "Export your data and migrate to the successor contract before the grace period expires.",
+        };
+      }
+
+      // Decommissioned but no grace period configured.
+      return {
+        canExport: true,
+        canRead: true,
+        canWrite: false,
+        actionSummary: "Export your data and migrate to the successor contract as soon as possible.",
+      };
+    }
+
+    case "replaced":
+      return {
+        canExport: false,
+        canRead: true,
+        canWrite: false,
+        actionSummary: "This contract has been replaced. Migrate to the verified successor contract.",
+      };
+  }
+}
+
+/**
+ * Successor readiness check: indicates whether a successor is available,
+ * verified, and ready to accept migration.
+ */
+export type SuccessorReadiness = {
+  /** A successor contract is listed in the status. */
+  isAvailable: boolean;
+  /** The successor has been verified by the backend. */
+  isVerified: boolean;
+  /** The successor details are valid and can be migrated to. */
+  isReady: boolean;
+  /** User-facing status message. */
+  statusMessage: string;
+};
+
+/**
+ * Check whether the successor contract is ready to receive migration traffic.
+ */
+export function getSuccessorReadiness(
+  status: ContractMigrationStatus | null | undefined,
+): SuccessorReadiness {
+  if (!isSupportedMigrationStatus(status)) {
+    return {
+      isAvailable: false,
+      isVerified: false,
+      isReady: false,
+      statusMessage: "No successor information available.",
+    };
+  }
+
+  const successor = status.successor;
+
+  if (!successor) {
+    return {
+      isAvailable: false,
+      isVerified: false,
+      isReady: false,
+      statusMessage: "No successor contract specified.",
+    };
+  }
+
+  const isVerified = successor.verified === true;
+  const hasValidId = isValidContractId(successor.contractId);
+  const isDifferent = successor.contractId !== status.currentContractId;
+  const hasGuide = resolveSuccessorGuideLink(status) !== null;
+
+  if (!isVerified) {
+    return {
+      isAvailable: true,
+      isVerified: false,
+      isReady: false,
+      statusMessage: "Successor contract is not verified by the backend.",
+    };
+  }
+
+  if (!hasValidId || !isDifferent) {
+    return {
+      isAvailable: true,
+      isVerified: true,
+      isReady: false,
+      statusMessage: "Successor contract details are invalid.",
+    };
+  }
+
+  return {
+    isAvailable: true,
+    isVerified: true,
+    isReady: true,
+    statusMessage: hasGuide
+      ? "Verified successor contract is ready. Follow the migration guide to continue."
+      : "Verified successor contract is ready.",
+  };
 }
 
 /**
@@ -399,6 +775,8 @@ export function isWellFormedMigrationStatus(value: unknown): value is ContractMi
   if (candidate.effectiveAt !== undefined && typeof candidate.effectiveAt !== "string") return false;
   if (candidate.readOnlySince !== undefined && typeof candidate.readOnlySince !== "string") return false;
   if (candidate.statusPageUrl !== undefined && typeof candidate.statusPageUrl !== "string") return false;
+  if (candidate.gracePeriodEndsAt !== undefined && typeof candidate.gracePeriodEndsAt !== "string") return false;
+  if (candidate.gracePeriodDurationMs !== undefined && typeof candidate.gracePeriodDurationMs !== "number") return false;
   if (candidate.successor !== undefined) {
     if (!candidate.successor || typeof candidate.successor !== "object") return false;
     const successor = candidate.successor as Partial<SuccessorContract>;

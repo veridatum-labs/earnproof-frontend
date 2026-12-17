@@ -1,0 +1,24 @@
+{
+  "version": "1.0",
+  "exportId": "EP-EXPORT-20260815-002",
+  "generatedAt": "2026-08-15T10:30:00.000Z",
+  "expiresAt": "2026-09-15T10:30:00.000Z",
+  "signer": {
+    "id": "ep-signer-001",
+    "displayName": "EarnProof Export Service",
+    "algorithm": "HMAC-SHA256"
+  },
+  "artifacts": [
+    {
+      "filename": "earnproof-credential.json",
+      "algorithm": "SHA-256",
+      "value": "0000000000000000000000000000000000000000000000000000000000000000",
+      "sizeBytes": 547
+    }
+  ],
+  "exportType": "credential",
+  "signature": {
+    "algorithm": "HMAC-SHA256",
+    "value": "fixture-signature-tampered-000000000000000000000000"
+  }
+}
