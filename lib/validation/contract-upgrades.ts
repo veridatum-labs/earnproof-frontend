@@ -6,7 +6,7 @@ import { z } from "zod";
 
 // Base schemas for versioned upgrade data
 export const compatibilityCheckResultSchema = z.object({
-  category: z.enum(["abi", "storage", "dependency", "client"]),
+  category: z.enum(["abi", "storage", "dependency", "client", "capability-bitmap"]),
   status: z.enum(["compatible", "incompatible", "unknown", "pending"]),
   severity: z.enum(["error", "warning", "info"]),
   message: z.string().min(1),
@@ -44,6 +44,27 @@ export const signedArtifactHashSchema = z.object({
   signedAt: z.string().datetime(),
 });
 
+/**
+ * Capability bitmap from a deployed contract
+ */
+export const contractCapabilityBitmapSchema = z.object({
+  value: z.union([z.string(), z.number(), z.bigint()]),
+  contractAddress: z.string().min(1).regex(/^C[A-Z2-7]{55}$/, "Invalid Stellar contract ID"),
+  contractVersion: z.string().regex(/^\d+\.\d+\.\d+$/, "Version must be in semver format"),
+  readAt: z.string().datetime(),
+});
+
+/**
+ * Minimum capability requirements for a route or action
+ */
+export const minimumCapabilityRequirementsSchema = z.object({
+  contractVersion: z.string().regex(/^\d+\.\d+\.\d+$/, "Version must be in semver format"),
+  requiredCapabilities: z.array(z.enum(["READ", "WRITE", "APPROVE", "DELEGATE", "REVOKE", "ARCHIVE"])).min(1),
+  failOnUnknownBits: z.boolean(),
+  applicableTo: z.string().min(1),
+  rationale: z.string().optional(),
+});
+
 export const contractUpgradeMetadataSchema = z.object({
   id: z.string().uuid(),
   contractAddress: z.string().min(1).regex(/^[a-zA-Z0-9]{56}$/, "Invalid Stellar contract address"),
@@ -69,6 +90,7 @@ export const contractUpgradeReviewSchema = z.object({
   blockingFindings: z.array(blockingFindingSchema),
   migrationRequirements: z.array(migrationRequirementSchema),
   artifactHashes: z.array(signedArtifactHashSchema),
+  capabilityBitmap: contractCapabilityBitmapSchema.optional(),
   overallStatus: z.enum(["approved", "pending-review", "rejected", "blocked"]),
   approvedAt: z.string().datetime().optional(),
   approvedBy: z.string().min(1).optional(),
@@ -91,6 +113,8 @@ export type CompatibilityCheckResult = z.infer<typeof compatibilityCheckResultSc
 export type BlockingFinding = z.infer<typeof blockingFindingSchema>;
 export type MigrationRequirement = z.infer<typeof migrationRequirementSchema>;
 export type SignedArtifactHash = z.infer<typeof signedArtifactHashSchema>;
+export type ContractCapabilityBitmap = z.infer<typeof contractCapabilityBitmapSchema>;
+export type MinimumCapabilityRequirements = z.infer<typeof minimumCapabilityRequirementsSchema>;
 export type ContractUpgradeMetadata = z.infer<typeof contractUpgradeMetadataSchema>;
 export type ContractUpgradeReview = z.infer<typeof contractUpgradeReviewSchema>;
 export type ApproveContractUpgradeInput = z.infer<typeof approveContractUpgradeSchema>;
@@ -119,6 +143,40 @@ export function isValidContractAddress(address: string): boolean {
  */
 export function isValidSha256Hash(hash: string): boolean {
   return /^[a-f0-9]{64}$/.test(hash);
+}
+
+/**
+ * Check if a Stellar contract ID is valid (StrKey "C..." form)
+ */
+export function isValidContractId(id: string): boolean {
+  return /^C[A-Z2-7]{55}$/.test(id);
+}
+
+/**
+ * Check if a capability bitmap value is valid (hex, decimal, or BigInt)
+ */
+export function isValidBitmap(value: string | number | bigint): boolean {
+  try {
+    if (typeof value === "bigint") {
+      return value >= 0n && value <= 0xffffffffffffffffn;
+    }
+    if (typeof value === "number") {
+      return Number.isInteger(value) && value >= 0 && value <= Number.MAX_SAFE_INTEGER;
+    }
+    if (typeof value === "string") {
+      const trimmed = value.trim();
+      let parsed: bigint;
+      try {
+        parsed = BigInt(trimmed.toLowerCase().startsWith("0x") ? trimmed : trimmed);
+      } catch {
+        return false;
+      }
+      return parsed >= 0n && parsed <= 0xffffffffffffffffn;
+    }
+    return false;
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -168,10 +226,76 @@ export function validateReviewForApproval(review: ContractUpgradeReview): {
     errors.push("No artifact hashes provided for verification");
   }
 
+  // Check capability bitmap if present
+  if (review.capabilityBitmap) {
+    const bitmapErrors = validateCapabilityBitmap(review.capabilityBitmap);
+    if (bitmapErrors.length > 0) {
+      errors.push(...bitmapErrors);
+    }
+  }
+
   return {
     isValid: errors.length === 0,
     errors,
   };
+}
+
+/**
+ * Validate a capability bitmap structure and values
+ */
+export function validateCapabilityBitmap(bitmap: ContractCapabilityBitmap): string[] {
+  const errors: string[] = [];
+
+  if (!isValidBitmap(bitmap.value)) {
+    errors.push("Capability bitmap value is not a valid number format");
+  }
+
+  if (!isValidContractId(bitmap.contractAddress)) {
+    errors.push("Bitmap contract address is not a valid Stellar contract ID");
+  }
+
+  if (!isValidVersion(bitmap.contractVersion)) {
+    errors.push("Bitmap contract version is not in valid semver format");
+  }
+
+  try {
+    const readAt = new Date(bitmap.readAt);
+    if (isNaN(readAt.getTime())) {
+      errors.push("Bitmap readAt timestamp is not a valid ISO-8601 datetime");
+    }
+  } catch {
+    errors.push("Bitmap readAt timestamp is not a valid ISO-8601 datetime");
+  }
+
+  return errors;
+}
+
+/**
+ * Validate minimum capability requirements
+ */
+export function validateCapabilityRequirements(requirements: MinimumCapabilityRequirements): string[] {
+  const errors: string[] = [];
+
+  if (!isValidVersion(requirements.contractVersion)) {
+    errors.push("Requirement contract version is not in valid semver format");
+  }
+
+  if (requirements.requiredCapabilities.length === 0) {
+    errors.push("At least one required capability must be specified");
+  }
+
+  const validCapabilities = ["READ", "WRITE", "APPROVE", "DELEGATE", "REVOKE", "ARCHIVE"];
+  for (const cap of requirements.requiredCapabilities) {
+    if (!validCapabilities.includes(cap)) {
+      errors.push(`Unknown capability: ${cap}`);
+    }
+  }
+
+  if (!requirements.applicableTo || requirements.applicableTo.length === 0) {
+    errors.push("Requirement must specify which route/action it applies to");
+  }
+
+  return errors;
 }
 
 /**
