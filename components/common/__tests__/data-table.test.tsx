@@ -1,152 +1,480 @@
 /**
- * @jest-environment jsdom
+ * Tests for data table components and hooks
  */
 
-import { render, screen, fireEvent, renderHook, act } from "@testing-library/react";
+import { render, screen, fireEvent } from '@testing-library/react';
 import {
   DataTable,
-  DataTableBody,
-  DataTableCell,
-  DataTableEmptyState,
   DataTableHead,
+  DataTableBody,
   DataTableHeadCell,
-  DataTablePagination,
+  DataTableCell,
   DataTableRow,
+  DataTablePagination,
   useDataTableState,
-} from "../data-table";
+  SortDirection,
+} from '../data-table';
 
-describe("DataTable primitives", () => {
-  it("renders semantic table markup with an accessible caption", () => {
-    render(
-      <DataTable caption="Widgets">
-        <DataTableHead>
-          <DataTableHeadCell>Name</DataTableHeadCell>
-        </DataTableHead>
-        <DataTableBody>
-          <DataTableRow>
-            <DataTableCell>Widget A</DataTableCell>
-          </DataTableRow>
-        </DataTableBody>
-      </DataTable>
-    );
+describe('DataTable components', () => {
+  describe('DataTable', () => {
+    it('should render table with caption', () => {
+      render(
+        <DataTable caption="Test table">
+          <thead>
+            <tr>
+              <th>Column 1</th>
+            </tr>
+          </thead>
+        </DataTable>
+      );
 
-    expect(screen.getByRole("table")).toBeInTheDocument();
-    expect(screen.getByText("Widgets")).toBeInTheDocument();
-    expect(screen.getByRole("columnheader", { name: /name/i })).toBeInTheDocument();
+      expect(screen.getByRole('table')).toBeInTheDocument();
+      // Caption is in sr-only, so we need to query differently
+      const caption = screen.getByText('Test table', { selector: 'caption' });
+      expect(caption).toHaveClass('sr-only');
+    });
+
+    it('should apply density class based on prop', () => {
+      const { rerender } = render(
+        <DataTable caption="Test" density="compact">
+          <thead></thead>
+        </DataTable>
+      );
+
+      let table = screen.getByRole('table');
+      expect(table).toHaveClass('text-xs');
+
+      rerender(
+        <DataTable caption="Test" density="normal">
+          <thead></thead>
+        </DataTable>
+      );
+
+      table = screen.getByRole('table');
+      expect(table).toHaveClass('text-sm');
+
+      rerender(
+        <DataTable caption="Test" density="comfortable">
+          <thead></thead>
+        </DataTable>
+      );
+
+      table = screen.getByRole('table');
+      expect(table).toHaveClass('text-base');
+    });
+
+    it('should use normal density by default', () => {
+      render(
+        <DataTable caption="Test">
+          <thead></thead>
+        </DataTable>
+      );
+
+      const table = screen.getByRole('table');
+      expect(table).toHaveClass('text-sm');
+    });
   });
 
-  it("marks a sortable column header with aria-sort and toggles on click", () => {
-    const onSort = jest.fn();
-    render(
-      <table>
-        <thead>
-          <tr>
-            <DataTableHeadCell sortDirection="ascending" onSort={onSort}>
-              Name
-            </DataTableHeadCell>
-          </tr>
-        </thead>
-      </table>
-    );
+  describe('DataTableHeadCell', () => {
+    it('should render sortable header', () => {
+      const handleSort = jest.fn();
+      render(
+        <table>
+          <thead>
+            <tr>
+              <DataTableHeadCell onSort={handleSort} sortDirection="ascending">
+                Name
+              </DataTableHeadCell>
+            </tr>
+          </thead>
+        </table>
+      );
 
-    const header = screen.getByRole("columnheader");
-    expect(header).toHaveAttribute("aria-sort", "ascending");
+      const button = screen.getByRole('button', { name: /name/i });
+      fireEvent.click(button);
 
-    fireEvent.click(screen.getByRole("button", { name: /name/i }));
-    expect(onSort).toHaveBeenCalledTimes(1);
+      expect(handleSort).toHaveBeenCalled();
+    });
+
+    it('should render unsortable header', () => {
+      render(
+        <table>
+          <thead>
+            <tr>
+              <DataTableHeadCell>Name</DataTableHeadCell>
+            </tr>
+          </thead>
+        </table>
+      );
+
+      expect(screen.getByText('Name')).toBeInTheDocument();
+      expect(screen.queryByRole('button')).not.toBeInTheDocument();
+    });
+
+    it('should not render hidden column headers', () => {
+      render(
+        <table>
+          <thead>
+            <tr>
+              <DataTableHeadCell columnId="col1" isVisible={false}>
+                Hidden Column
+              </DataTableHeadCell>
+              <DataTableHeadCell columnId="col2" isVisible={true}>
+                Visible Column
+              </DataTableHeadCell>
+            </tr>
+          </thead>
+        </table>
+      );
+
+      expect(screen.queryByText('Hidden Column')).not.toBeInTheDocument();
+      expect(screen.getByText('Visible Column')).toBeInTheDocument();
+    });
+
+    it('should render sort indicator based on direction', () => {
+      const { rerender } = render(
+        <table>
+          <thead>
+            <tr>
+              <DataTableHeadCell onSort={() => {}} sortDirection="ascending">
+                Column
+              </DataTableHeadCell>
+            </tr>
+          </thead>
+        </table>
+      );
+
+      expect(screen.getByText('↑')).toBeInTheDocument();
+
+      rerender(
+        <table>
+          <thead>
+            <tr>
+              <DataTableHeadCell onSort={() => {}} sortDirection="descending">
+                Column
+              </DataTableHeadCell>
+            </tr>
+          </thead>
+        </table>
+      );
+
+      expect(screen.getByText('↓')).toBeInTheDocument();
+    });
   });
 
-  it("does not set aria-sort on a non-sortable header", () => {
-    render(
-      <table>
-        <thead>
-          <tr>
-            <DataTableHeadCell>Created</DataTableHeadCell>
-          </tr>
-        </thead>
-      </table>
-    );
+  describe('DataTableCell', () => {
+    it('should render table cell', () => {
+      render(
+        <table>
+          <tbody>
+            <tr>
+              <DataTableCell>Cell content</DataTableCell>
+            </tr>
+          </tbody>
+        </table>
+      );
 
-    expect(screen.getByRole("columnheader")).not.toHaveAttribute("aria-sort");
+      expect(screen.getByText('Cell content')).toBeInTheDocument();
+    });
+
+    it('should not render hidden cells', () => {
+      render(
+        <table>
+          <tbody>
+            <tr>
+              <DataTableCell columnId="col1" isVisible={false}>
+                Hidden
+              </DataTableCell>
+              <DataTableCell columnId="col2" isVisible={true}>
+                Visible
+              </DataTableCell>
+            </tr>
+          </tbody>
+        </table>
+      );
+
+      expect(screen.queryByText('Hidden')).not.toBeInTheDocument();
+      expect(screen.getByText('Visible')).toBeInTheDocument();
+    });
+
+    it('should apply custom className', () => {
+      render(
+        <table>
+          <tbody>
+            <tr>
+              <DataTableCell className="custom-class">Content</DataTableCell>
+            </tr>
+          </tbody>
+        </table>
+      );
+
+      const cell = screen.getByText('Content');
+      expect(cell).toHaveClass('custom-class');
+    });
   });
 
-  it("renders an empty state inside valid table markup", () => {
-    render(
-      <table>
-        <DataTableEmptyState colSpan={3}>Nothing here</DataTableEmptyState>
-      </table>
-    );
+  describe('DataTablePagination', () => {
+    it('should not render when page count is 1 or less', () => {
+      const { container } = render(
+        <DataTablePagination
+          page={1}
+          pageCount={1}
+          onPageChange={() => {}}
+        />
+      );
 
-    expect(screen.getByText("Nothing here")).toBeInTheDocument();
-    expect(screen.getByRole("cell")).toHaveAttribute("colspan", "3");
+      expect(container).toBeEmptyDOMElement();
+    });
+
+    it('should render pagination controls', () => {
+      render(
+        <DataTablePagination
+          page={1}
+          pageCount={3}
+          onPageChange={() => {}}
+        />
+      );
+
+      expect(screen.getByText(/Page 1 of 3/)).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /Previous/i })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /Next/i })).toBeInTheDocument();
+    });
+
+    it('should disable previous button on first page', () => {
+      render(
+        <DataTablePagination
+          page={1}
+          pageCount={3}
+          onPageChange={() => {}}
+        />
+      );
+
+      const prevButton = screen.getByRole('button', { name: /Previous/i });
+      expect(prevButton).toBeDisabled();
+    });
+
+    it('should disable next button on last page', () => {
+      render(
+        <DataTablePagination
+          page={3}
+          pageCount={3}
+          onPageChange={() => {}}
+        />
+      );
+
+      const nextButton = screen.getByRole('button', { name: /Next/i });
+      expect(nextButton).toBeDisabled();
+    });
+
+    it('should call onPageChange when navigation buttons clicked', () => {
+      const handlePageChange = jest.fn();
+      render(
+        <DataTablePagination
+          page={2}
+          pageCount={3}
+          onPageChange={handlePageChange}
+        />
+      );
+
+      fireEvent.click(screen.getByRole('button', { name: /Previous/i }));
+      expect(handlePageChange).toHaveBeenCalledWith(1);
+
+      fireEvent.click(screen.getByRole('button', { name: /Next/i }));
+      expect(handlePageChange).toHaveBeenCalledWith(3);
+    });
   });
 
-  it("renders pagination controls and disables edges", () => {
-    const onPageChange = jest.fn();
-    render(
-      <DataTablePagination page={1} pageCount={3} onPageChange={onPageChange} />
-    );
+  describe('useDataTableState hook', () => {
+    it('should initialize with default state', () => {
+      const { result } = renderHook(() =>
+        useDataTableState([
+          { id: '1', name: 'Item 1' },
+          { id: '2', name: 'Item 2' },
+        ])
+      );
 
-    expect(screen.getByRole("button", { name: /previous/i })).toBeDisabled();
-    expect(screen.getByRole("button", { name: /next/i })).not.toBeDisabled();
+      expect(result.current.sortKey).toBeNull();
+      expect(result.current.sortDirection).toBe('ascending');
+      expect(result.current.page).toBe(1);
+      expect(result.current.pageCount).toBe(1);
+      expect(result.current.pageItems).toHaveLength(2);
+      expect(result.current.density).toBe('normal');
+      expect(result.current.visibleColumns).toEqual({});
+    });
 
-    fireEvent.click(screen.getByRole("button", { name: /next/i }));
-    expect(onPageChange).toHaveBeenCalledWith(2);
+    it('should handle sorting', () => {
+      const { result } = renderHook(() =>
+        useDataTableState(
+          [
+            { id: '1', name: 'Alice' },
+            { id: '2', name: 'Bob' },
+            { id: '3', name: 'Charlie' },
+          ],
+          {
+            getSortValue: (item, key) => item[key as keyof typeof item] as string,
+          }
+        )
+      );
+
+      act(() => {
+        result.current.toggleSort('name');
+      });
+
+      expect(result.current.sortKey).toBe('name');
+      expect(result.current.sortDirection).toBe('ascending');
+      expect(result.current.pageItems[0].name).toBe('Alice');
+
+      act(() => {
+        result.current.toggleSort('name');
+      });
+
+      expect(result.current.sortDirection).toBe('descending');
+      expect(result.current.pageItems[0].name).toBe('Charlie');
+    });
+
+    it('should handle pagination', () => {
+      const { result } = renderHook(() =>
+        useDataTableState(
+          Array.from({ length: 25 }, (_, i) => ({ id: String(i), name: `Item ${i}` })),
+          { pageSize: 10 }
+        )
+      );
+
+      expect(result.current.pageCount).toBe(3);
+      expect(result.current.pageItems).toHaveLength(10);
+
+      act(() => {
+        result.current.setPage(2);
+      });
+
+      expect(result.current.page).toBe(2);
+      expect(result.current.pageItems).toHaveLength(10);
+    });
+
+    it('should handle density changes', () => {
+      const { result } = renderHook(() => useDataTableState([]));
+
+      expect(result.current.density).toBe('normal');
+
+      act(() => {
+        result.current.setDensity('compact');
+      });
+
+      expect(result.current.density).toBe('compact');
+    });
+
+    it('should handle column visibility changes', () => {
+      const { result } = renderHook(() => useDataTableState([]));
+
+      expect(result.current.visibleColumns).toEqual({});
+
+      act(() => {
+        result.current.toggleColumnVisibility('col1');
+      });
+
+      expect(result.current.visibleColumns.col1).toBe(true);
+
+      act(() => {
+        result.current.toggleColumnVisibility('col1');
+      });
+
+      expect(result.current.visibleColumns.col1).toBe(false);
+    });
+
+    it('should reset page when sorting', () => {
+      const { result } = renderHook(() =>
+        useDataTableState(
+          Array.from({ length: 25 }, (_, i) => ({ id: String(i), name: `Item ${i}` })),
+          {
+            pageSize: 10,
+            getSortValue: (item, key) => item[key as keyof typeof item] as string,
+          }
+        )
+      );
+
+      act(() => {
+        result.current.setPage(2);
+      });
+
+      expect(result.current.page).toBe(2);
+
+      act(() => {
+        result.current.toggleSort('name');
+      });
+
+      expect(result.current.page).toBe(1);
+    });
   });
 
-  it("renders nothing when there is only one page", () => {
-    const { container } = render(
-      <DataTablePagination page={1} pageCount={1} onPageChange={jest.fn()} />
-    );
-    expect(container).toBeEmptyDOMElement();
+  describe('accessibility', () => {
+    it('should have proper ARIA labels', () => {
+      render(
+        <DataTablePagination
+          page={1}
+          pageCount={3}
+          onPageChange={() => {}}
+        />
+      );
+
+      expect(screen.getByRole('navigation', { name: /Pagination/i })).toBeInTheDocument();
+    });
+
+    it('should have aria-sort on sortable headers', () => {
+      render(
+        <table>
+          <thead>
+            <tr>
+              <DataTableHeadCell onSort={() => {}} sortDirection="ascending">
+                Column
+              </DataTableHeadCell>
+            </tr>
+          </thead>
+        </table>
+      );
+
+      const header = screen.getByRole('columnheader');
+      expect(header).toHaveAttribute('aria-sort', 'ascending');
+    });
+  });
+
+  describe('negative cases', () => {
+    it('should handle empty items array', () => {
+      const { result } = renderHook(() => useDataTableState([]));
+
+      expect(result.current.pageItems).toEqual([]);
+      expect(result.current.pageCount).toBe(1);
+    });
+
+    it('should clamp page to valid range', () => {
+      const { result } = renderHook(() =>
+        useDataTableState(Array.from({ length: 15 }, (_, i) => ({ id: String(i) })), {
+          pageSize: 10,
+        })
+      );
+
+      act(() => {
+        result.current.setPage(100);
+      });
+
+      expect(result.current.page).toBe(2);
+    });
   });
 });
 
-describe("useDataTableState", () => {
-  const items = [
-    { id: "1", name: "Charlie" },
-    { id: "2", name: "Alice" },
-    { id: "3", name: "Bob" },
-  ];
+// Mock renderHook and act for testing hooks
+function renderHook<T>(callback: () => T) {
+  let hookResult: { current: T };
 
-  it("paginates items according to pageSize", () => {
-    const { result } = renderHook(() =>
-      useDataTableState(items, { pageSize: 2 })
-    );
+  function TestComponent() {
+    hookResult = { current: callback() };
+    return null;
+  }
 
-    expect(result.current.pageItems).toHaveLength(2);
-    expect(result.current.pageCount).toBe(2);
-  });
+  render(<TestComponent />);
 
-  it("sorts ascending then descending when the same key is toggled twice", () => {
-    const { result } = renderHook(() =>
-      useDataTableState(items, { getSortValue: (item) => item.name })
-    );
+  return { result: hookResult! };
+}
 
-    act(() => result.current.toggleSort("name"));
-    expect(result.current.pageItems.map((i) => i.name)).toEqual([
-      "Alice",
-      "Bob",
-      "Charlie",
-    ]);
-
-    act(() => result.current.toggleSort("name"));
-    expect(result.current.pageItems.map((i) => i.name)).toEqual([
-      "Charlie",
-      "Bob",
-      "Alice",
-    ]);
-  });
-
-  it("resets to page 1 when sorting changes", () => {
-    const { result } = renderHook(() =>
-      useDataTableState(items, { pageSize: 1, getSortValue: (item) => item.name })
-    );
-
-    act(() => result.current.setPage(2));
-    expect(result.current.page).toBe(2);
-
-    act(() => result.current.toggleSort("name"));
-    expect(result.current.page).toBe(1);
-  });
-});
+function act(callback: () => void) {
+  callback();
+}

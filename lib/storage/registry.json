@@ -371,6 +371,26 @@
       "retention": "Cached operations are refreshed from the server; kept until cleared.",
       "cleanup": "clearOperations(); invalid shapes are discarded on read.",
       "description": "Cached approval queue for recovery after refresh. Scoped to account and organization."
+    },
+    {
+      "id": "TABLE_PREFERENCES",
+      "key": "earnproof.table-preferences",
+      "match": "exact",
+      "area": "local",
+      "scope": "browser",
+      "classification": "preference",
+      "format": "envelope",
+      "schemaVersion": 1,
+      "owner": "lib/storage/table-preferences.ts",
+      "accessors": [
+        "lib/storage/index.ts",
+        "lib/storage/table-preferences.ts",
+        "lib/sessions/logout.ts"
+      ],
+      "retention": "Kept until the user resets preferences for a table; browser-scoped.",
+      "cleanup": "Removed by clearAllTablePreferences(); invalid or unknown-version values are discarded on read.",
+      "description": "Per-table density level and column visibility preferences.",
+      "viaDriver": true
     }
   ],
   "retired": [

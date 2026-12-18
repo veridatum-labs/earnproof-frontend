@@ -18,6 +18,7 @@ export const STORAGE_KEYS = {
   PROOF_DRAFTS: 'earnproof.proof-drafts' as const,
   TRANSACTION_OPERATIONS: 'earnproof.transaction-operations' as const,
   QUICKSTART_PROGRESS: 'earnproof.quickstart-progress' as const,
+  TABLE_PREFERENCES: 'earnproof.table-preferences' as const,
 } as const;
 
 export type StorageKey = keyof typeof STORAGE_KEYS;
@@ -76,6 +77,14 @@ export interface StorageSchema {
     // QUICKSTART_STEPS) - never an API secret, key id, or request payload.
     data: { completedSteps: string[]; updatedAt: string };
   };
+  TABLE_PREFERENCES: {
+    // Keyed by table id; stores density level and visible columns per table.
+    data: Record<string, {
+      density: 'compact' | 'normal' | 'comfortable';
+      visibleColumns: Record<string, boolean>;
+      updatedAt: string;
+    }>;
+  };
 }
 
 // Current versions of each storage schema
@@ -85,6 +94,7 @@ export const CURRENT_VERSIONS: Record<StorageKey, number> = {
   PROOF_DRAFTS: 1,
   TRANSACTION_OPERATIONS: 1,
   QUICKSTART_PROGRESS: 1,
+  TABLE_PREFERENCES: 1,
 };
 
 export interface StorageMetadata {
@@ -162,6 +172,10 @@ export const migrations: Record<StorageKey, Record<number, StorageMigration>> = 
     1: (data) => data,
   },
   QUICKSTART_PROGRESS: {
+    // Version 1 is current - no migration needed
+    1: (data) => data,
+  },
+  TABLE_PREFERENCES: {
     // Version 1 is current - no migration needed
     1: (data) => data,
   },
