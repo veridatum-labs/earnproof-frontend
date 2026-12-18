@@ -2,6 +2,19 @@
  * Wallet module exports
  */
 
+// Wallet session coordinator (event race prevention)
+export {
+  WalletSessionCoordinator,
+  getWalletSessionCoordinator,
+  resetWalletSessionCoordinator,
+} from "./wallet-session-coordinator";
+export type {
+  WalletSessionEvent,
+  WalletSessionState,
+  WalletSessionListener,
+  WalletEventType,
+} from "./wallet-session-coordinator";
+
 // Provider types and registry
 export { getProviderRegistry, resetProviderRegistry } from "./provider-registry";
 export type {
@@ -16,6 +29,15 @@ export type {
   ProviderChangeListener,
   WalletProviderRegistry,
 } from "./provider-types";
+
+// Provider adapter (capability isolation)
+export {
+  discoverFreighterProvider,
+  validateProviderSnapshot,
+  callProviderMethod,
+  deepFreezeSnapshot,
+} from "./provider-adapter";
+export type { ProviderCapabilitySnapshot, ProviderValidationResult } from "./provider-adapter";
 
 // Freighter provider
 export { FreighterProvider } from "./providers/freighter-provider";

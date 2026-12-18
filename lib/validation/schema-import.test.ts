@@ -19,6 +19,11 @@ import {
   schemaConflictLabel,
   mappingConflictLabel,
   dryRunActionLabel,
+  getActivationCountdown,
+  isSchemaActivationPending,
+  formatActivationCountdown,
+  getSchemaLineage,
+  getReplacementTarget,
   MAX_SCHEMA_IMPORT_BYTES,
   MAX_SCHEMAS_PER_IMPORT,
   MAX_POLICY_MAPPINGS_PER_IMPORT,
@@ -534,5 +539,149 @@ describe("Replay: same payload → deterministic parse + conflict detection", ()
     const r1 = detectImportConflicts(payload, registry);
     const r2 = detectImportConflicts(payload, registry);
     expect(JSON.stringify(r1)).toBe(JSON.stringify(r2));
+  });
+});
+
+// ===========================================================================
+// Schema activation and lineage
+// ===========================================================================
+
+describe("getActivationCountdown", () => {
+  it("returns 0 when schema has no activatesAt", () => {
+    const schema = { id: "s1", version: "1.0.0", name: "No Activation" };
+    expect(getActivationCountdown(schema)).toBe(0);
+  });
+
+  it("returns positive milliseconds for a future activation time", () => {
+    const future = new Date(Date.now() + 60000); // 60 seconds in the future
+    const schema = { id: "s1", version: "1.0.0", name: "Future", activatesAt: future.toISOString() };
+    const countdown = getActivationCountdown(schema);
+    expect(countdown).toBeGreaterThan(0);
+    expect(countdown).toBeLessThanOrEqual(60000);
+  });
+
+  it("returns 0 for a past activation time", () => {
+    const past = new Date(Date.now() - 60000); // 60 seconds in the past
+    const schema = { id: "s1", version: "1.0.0", name: "Past", activatesAt: past.toISOString() };
+    expect(getActivationCountdown(schema)).toBe(0);
+  });
+});
+
+describe("isSchemaActivationPending", () => {
+  it("returns false when activation countdown is 0", () => {
+    const schema = { id: "s1", version: "1.0.0", name: "No Activation" };
+    expect(isSchemaActivationPending(schema)).toBe(false);
+  });
+
+  it("returns true for a future activation time", () => {
+    const future = new Date(Date.now() + 60000);
+    const schema = { id: "s1", version: "1.0.0", name: "Future", activatesAt: future.toISOString() };
+    expect(isSchemaActivationPending(schema)).toBe(true);
+  });
+
+  it("returns false for a past activation time", () => {
+    const past = new Date(Date.now() - 60000);
+    const schema = { id: "s1", version: "1.0.0", name: "Past", activatesAt: past.toISOString() };
+    expect(isSchemaActivationPending(schema)).toBe(false);
+  });
+});
+
+describe("formatActivationCountdown", () => {
+  it("returns empty string for 0 or negative milliseconds", () => {
+    expect(formatActivationCountdown(0)).toBe("");
+    expect(formatActivationCountdown(-1000)).toBe("");
+  });
+
+  it("formats small countdown as seconds", () => {
+    expect(formatActivationCountdown(5000)).toMatch(/5 seconds?/);
+    expect(formatActivationCountdown(1000)).toMatch(/1 second/);
+  });
+
+  it("formats minutes countdown", () => {
+    expect(formatActivationCountdown(5 * 60 * 1000)).toMatch(/5 minutes?/);
+    expect(formatActivationCountdown(1 * 60 * 1000)).toMatch(/1 minute/);
+  });
+
+  it("formats hours countdown", () => {
+    expect(formatActivationCountdown(2 * 60 * 60 * 1000)).toMatch(/2 hours?/);
+    expect(formatActivationCountdown(1 * 60 * 60 * 1000)).toMatch(/1 hour/);
+  });
+
+  it("formats days countdown", () => {
+    expect(formatActivationCountdown(3 * 24 * 60 * 60 * 1000)).toMatch(/3 days?/);
+    expect(formatActivationCountdown(1 * 24 * 60 * 60 * 1000)).toMatch(/1 day/);
+  });
+
+  it("favors days over hours (ceiling behavior)", () => {
+    // 1.5 days → should show as "1 day", not "36 hours"
+    const ms = Math.floor(1.5 * 24 * 60 * 60 * 1000);
+    const formatted = formatActivationCountdown(ms);
+    expect(formatted).toMatch(/day/);
+  });
+});
+
+describe("getSchemaLineage", () => {
+  it("returns no lineage when schema has no replaces field", () => {
+    const schema = { id: "s1", version: "1.0.0", name: "No Lineage" };
+    const lineage = getSchemaLineage(schema, []);
+    expect(lineage.predecessorVersion).toBeUndefined();
+    expect(lineage.isIncompatibleReplacement).toBe(false);
+  });
+
+  it("includes predecessorVersion when schema replaces another", () => {
+    const schema = { id: "s1", version: "2.0.0", name: "V2", replaces: "1.0.0" };
+    const lineage = getSchemaLineage(schema, []);
+    expect(lineage.predecessorVersion).toBe("1.0.0");
+  });
+
+  it("marks incompatible replacements", () => {
+    const schema = {
+      id: "s1",
+      version: "2.0.0",
+      name: "V2",
+      replaces: "1.0.0",
+      isIncompatibleReplacement: true,
+    };
+    const lineage = getSchemaLineage(schema, []);
+    expect(lineage.isIncompatibleReplacement).toBe(true);
+  });
+
+  it("finds the predecessor schema in the registry", () => {
+    const schema = { id: "s1", version: "2.0.0", name: "V2", replaces: "1.0.0" };
+    const existing = { id: "s1", version: "1.0.0", name: "V1" };
+    const lineage = getSchemaLineage(schema, [existing]);
+    expect(lineage.predecessorSchema).toEqual(existing);
+  });
+
+  it("does not find predecessor if id differs (validates contract identity)", () => {
+    const schema = { id: "s1", version: "2.0.0", name: "V2", replaces: "1.0.0" };
+    const existing = { id: "s2", version: "1.0.0", name: "Different Schema" };
+    const lineage = getSchemaLineage(schema, [existing]);
+    expect(lineage.predecessorSchema).toBeUndefined();
+  });
+});
+
+describe("getReplacementTarget", () => {
+  it("returns undefined when no schema has replacedBy pointing to it", () => {
+    const schema = { id: "s1", version: "1.0.0", name: "V1" };
+    const allSchemas = [schema];
+    const target = getReplacementTarget(schema, allSchemas);
+    expect(target).toBeUndefined();
+  });
+
+  it("finds the schema that replaces the given schema", () => {
+    const v1 = { id: "s1", version: "1.0.0", name: "V1" };
+    const v2 = { id: "s1", version: "2.0.0", name: "V2", replacedBy: "1.0.0" };
+    const target = getReplacementTarget(v1, [v1, v2]);
+    expect(target).toEqual(v2);
+  });
+
+  it("returns first match only when multiple schemas have same replacedBy (edge case)", () => {
+    const v1 = { id: "s1", version: "1.0.0", name: "V1" };
+    const v2a = { id: "s1", version: "2.0.0", name: "V2a", replacedBy: "1.0.0" };
+    const v2b = { id: "s1", version: "2.0.0b", name: "V2b", replacedBy: "1.0.0" };
+    const target = getReplacementTarget(v1, [v1, v2a, v2b]);
+    // Should return first match (v2a)
+    expect(target?.name).toBe("V2a");
   });
 });

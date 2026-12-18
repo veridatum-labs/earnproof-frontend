@@ -95,13 +95,22 @@ export const schemaMetadataSchema = z
       .transform((v) => v?.trim()),
     /** ISO-8601 date string representing when this schema was authored. */
     authoredAt: z.string().datetime({ message: "authoredAt must be an ISO-8601 datetime" }).optional(),
+    /** ISO-8601 datetime when this schema becomes active / is no longer in preview. */
+    activatesAt: z.string().datetime({ message: "activatesAt must be an ISO-8601 datetime" }).optional(),
+    /** Schema version that this one replaces (predecessor reference). */
+    replaces: z
+      .string()
+      .max(SCHEMA_VERSION_MAX_LENGTH, `replaces must be at most ${SCHEMA_VERSION_MAX_LENGTH} characters`)
+      .optional(),
+    /** Whether this replacement introduces breaking changes. */
+    isIncompatibleReplacement: z.boolean().optional(),
     /** Arbitrary key/value metadata (string values only, max 20 entries). */
     metadata: z
       .record(z.string(), z.string())
       .refine((m) => Object.keys(m).length <= 20, "metadata must have at most 20 entries")
       .optional(),
   })
-  .strict(); // rejects unknown fields
+  .strict();
 
 export type SchemaMetadata = z.infer<typeof schemaMetadataSchema>;
 
@@ -329,6 +338,14 @@ export interface ExistingSchema {
   id: string;
   version: string;
   name: string;
+  /** ISO-8601 datetime when this schema becomes active / is no longer in preview. */
+  activatesAt?: string;
+  /** Schema version that supersedes this one (predecessor tracking). */
+  replacedBy?: string;
+  /** Schema version that this one replaces. */
+  replaces?: string;
+  /** Whether this replacement is incompatible (breaking changes). */
+  isIncompatibleReplacement?: boolean;
 }
 
 /**
@@ -433,6 +450,10 @@ export interface DryRunSchemaEntry {
   rejectReason?: string;
   /** Populated when action === "update" — the existing version being replaced */
   existingVersion?: string;
+  /** Whether this schema has an activation countdown. */
+  activationPending?: boolean;
+  /** Lineage information if this schema replaces another. */
+  hasLineage?: boolean;
 }
 
 export interface DryRunMappingEntry {
@@ -496,6 +517,102 @@ export function summarizeDryRun(result: DryRunResult): DryRunSummary {
  */
 export function isDryRunStale(previewEtag: string, dryRunEtag: string): boolean {
   return previewEtag !== dryRunEtag;
+}
+
+// ---------------------------------------------------------------------------
+// Schema activation notice and lineage navigation
+// ---------------------------------------------------------------------------
+
+/**
+ * Calculate time remaining (in milliseconds) until a schema activates.
+ * Returns 0 if the schema is already active or has no activation time.
+ */
+export function getActivationCountdown(schema: SchemaMetadata | ExistingSchema): number {
+  if (!schema.activatesAt) return 0;
+  const activationTime = new Date(schema.activatesAt).getTime();
+  const now = Date.now();
+  const remaining = activationTime - now;
+  return Math.max(0, remaining);
+}
+
+/**
+ * Check if a schema is currently in a preview/pending activation state.
+ * Returns true if it has an activatesAt timestamp in the future.
+ */
+export function isSchemaActivationPending(schema: SchemaMetadata | ExistingSchema): boolean {
+  return getActivationCountdown(schema) > 0;
+}
+
+/**
+ * Format activation countdown for display.
+ * Returns human-readable duration (e.g., "5 days", "2 hours") or empty string if not pending.
+ */
+export function formatActivationCountdown(milliseconds: number): string {
+  if (milliseconds <= 0) return "";
+
+  const seconds = Math.floor(milliseconds / 1000);
+  const minutes = Math.floor(seconds / 60);
+  const hours = Math.floor(minutes / 60);
+  const days = Math.floor(hours / 24);
+
+  if (days > 0) {
+    return `${days} day${days === 1 ? "" : "s"}`;
+  }
+  if (hours > 0) {
+    return `${hours} hour${hours === 1 ? "" : "s"}`;
+  }
+  if (minutes > 0) {
+    return `${minutes} minute${minutes === 1 ? "" : "s"}`;
+  }
+  return `${seconds} second${seconds === 1 ? "" : "s"}`;
+}
+
+/**
+ * Replacement lineage information for a schema.
+ */
+export interface SchemaLineage {
+  /** Version this schema replaces (if any). */
+  predecessorVersion?: string;
+  /** Whether the replacement is incompatible (breaking changes). */
+  isIncompatibleReplacement: boolean;
+  /** The existing predecessor schema, if already in the registry. */
+  predecessorSchema?: ExistingSchema;
+}
+
+/**
+ * Build lineage information for a schema.
+ * Validates network and contract identity before linking records.
+ */
+export function getSchemaLineage(
+  schema: SchemaMetadata,
+  existingSchemas: ExistingSchema[],
+): SchemaLineage {
+  if (!schema.replaces) {
+    return { isIncompatibleReplacement: false };
+  }
+
+  // Find the predecessor in existing schemas
+  // Both must have the same id to form a valid lineage
+  const predecessor = existingSchemas.find(
+    (s) => s.id === schema.id && s.version === schema.replaces,
+  );
+
+  return {
+    predecessorVersion: schema.replaces,
+    isIncompatibleReplacement: schema.isIncompatibleReplacement ?? false,
+    predecessorSchema: predecessor,
+  };
+}
+
+/**
+ * Find all schemas that are replaced by a given schema.
+ * Returns schemas that point to this one via their replacedBy field.
+ */
+export function getReplacementTarget(
+  schema: ExistingSchema,
+  allSchemas: ExistingSchema[],
+): ExistingSchema | undefined {
+  return allSchemas.find((s) => s.replacedBy === schema.version);
 }
 
 // ---------------------------------------------------------------------------

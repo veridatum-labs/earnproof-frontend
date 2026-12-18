@@ -1,5 +1,7 @@
 "use client";
 
+import { SchemaActivationNotice } from "./schema-activation-notice";
+import { SchemaLineageNavigator } from "./schema-lineage-navigator";
 import { dryRunActionLabel, summarizeDryRun, isDryRunStale } from "@/lib/validation/schema-import";
 import type { DryRunResult } from "@/lib/validation/schema-import";
 
@@ -170,7 +172,7 @@ export function DryRunResultsPanel({
           >
             Schema Results ({totalSchemas})
           </h3>
-          <ul role="list" aria-label="Dry-run schema results" className="grid gap-2">
+          <ul role="list" aria-label="Dry-run schema results" className="grid gap-4">
             {result.schemas.map((entry, i) => {
               const colors = ACTION_COLORS[entry.action] ?? ACTION_COLORS.skip;
               return (
@@ -200,6 +202,23 @@ export function DryRunResultsPanel({
                     <p className="mt-1 text-xs text-rose-300">
                       Reason: {entry.rejectReason}
                     </p>
+                  )}
+                  
+                  {/* Activation notice */}
+                  {entry.activationPending && (
+                    <div className="mt-3">
+                      <SchemaActivationNotice schema={entry.schema} />
+                    </div>
+                  )}
+                  
+                  {/* Lineage information */}
+                  {entry.hasLineage && (
+                    <div className="mt-3">
+                      <SchemaLineageNavigator
+                        schema={entry.schema}
+                        existingSchemas={[]}
+                      />
+                    </div>
                   )}
                 </li>
               );
