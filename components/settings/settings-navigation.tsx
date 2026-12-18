@@ -67,6 +67,11 @@ const navigationItems = [
     href: "/settings/jobs",
     description: "Monitor recent background job executions and their outcomes",
   },
+  {
+    name: "Job Operations",
+    href: "/settings/operations",
+    description: "Review export and maintenance job progress, retry, and cancellation",
+  },
 ];
 
 const personalItems = [
