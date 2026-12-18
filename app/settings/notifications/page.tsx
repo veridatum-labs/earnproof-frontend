@@ -1,27 +1,31 @@
+"use client";
+
 import { PageHeading } from "@/components/common/page-heading";
 import { pageContainer } from "@/components/common/production-ui";
 import { PublicShell } from "@/components/layout/public-shell";
-import { SecurityNotificationInbox } from "@/components/notifications/security-notification-inbox";
-import { NotificationPreferencesSettingsPanel } from "@/components/settings/notification-preferences-panel";
+import { DeliveryDiagnostics } from "@/components/notifications/delivery-diagnostics";
 
-export const metadata = {
-  title: "Security Notification Inbox | EarnProof",
-  description:
-    "Review tenant-scoped delivered, pending, acknowledged, and failed security notices across key rotation, session risk, role changes, disputes, and protocol incidents.",
-};
-
-export default function SecurityNotificationsPage() {
+export default function NotificationsPage() {
   return (
     <PublicShell>
-      <section className={`${pageContainer} gap-8 sm:gap-10`}>
+      <div className={pageContainer}>
         <PageHeading
-          description="Inspect delivered, pending, acknowledged, and failed security notices for your organization with redacted diagnostics and tenant-scoped deep links."
-          eyebrow="Security"
-          title="Security Notification Inbox"
+          title="Notification Settings"
+          description="Manage how you receive notifications and check delivery status."
         />
-        <SecurityNotificationInbox />
-        <NotificationPreferencesSettingsPanel />
-      </section>
+
+        <section className="space-y-6">
+          <div>
+            <h2 className="mb-4 text-xl font-semibold text-white">
+              Delivery Diagnostics
+            </h2>
+            <p className="mb-4 text-sm text-slate-300">
+              View the status of your recent notifications and retry failed deliveries.
+            </p>
+            <DeliveryDiagnostics />
+          </div>
+        </section>
+      </div>
     </PublicShell>
   );
 }

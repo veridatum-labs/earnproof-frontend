@@ -2,6 +2,7 @@ import Link from "next/link";
 import { pageContainer, StatusBadge } from "@/components/common/production-ui";
 import { PageHeading } from "@/components/common/page-heading";
 import { PublicShell } from "@/components/layout/public-shell";
+import { ProvenanceViewer } from "@/components/security/provenance-viewer";
 
 export default function AboutPage() {
   return (
@@ -61,6 +62,14 @@ export default function AboutPage() {
               Use Stellar references and national Soroban commitments for portable, independently verifiable evidence.
             </p>
           </article>
+        </section>
+
+        {/* Release Provenance Section */}
+        <section className="mt-8 space-y-3">
+          <h2 className="text-xl font-semibold leading-7 text-white">
+            Releases
+          </h2>
+          <ProvenanceViewer />
         </section>
       </main>
     </PublicShell>

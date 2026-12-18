@@ -1,0 +1,86 @@
+SIMPLE GIT COMMANDS - Run these one at a time in PowerShell
+
+BRANCH 1: Signed Release Provenance Viewer
+===========================================================
+
+git checkout feat/build-signed-release-provenance-viewer
+git add .
+git commit -m "feat(provenance): add signed release provenance viewer with verification
+
+- Schema: ProvenanceV1 with explicit version for forward compatibility
+- Verification: Trusted signer allowlist (releases@, security@), 90-day freshness
+- Display: Plain text only, sensitive fields truncated
+- Fail-closed: Any validation error prevents verified state
+- Tests: 11 cases covering matching, mismatches, bad signature, stale, concurrent"
+
+git push -u origin feat/build-signed-release-provenance-viewer
+
+
+BRANCH 2: Step-Up Authentication Dialog
+===========================================================
+
+git checkout feat/add-step-up-authentication-reason-and-expiry-dialog
+git add .
+git commit -m "feat(auth): add step-up authentication challenge and grant flow
+
+- Challenge schema: Explicit method/scope/expiry validation
+- Grant model: Memory-only, bound to challenge ID and action
+- Clock skew: 30-second tolerance
+- Security: No localStorage, exact matching required
+- Dialog: Focus trap, keyboard management (Escape)
+- Tests: 9 cases covering valid flow, expired, replayed, failed auth"
+
+git push -u origin feat/add-step-up-authentication-reason-and-expiry-dialog
+
+
+BRANCH 3: Notification Delivery Diagnostics
+===========================================================
+
+git checkout feat/build-notification-delivery-diagnostics
+git add .
+git commit -m "feat(notifications): add delivery diagnostics with reason codes and masking
+
+- Reason codes: Allowlisted mapping, unknown → safe fallback
+- Channels: email, sms, push, webhook (allowlisted)
+- Masking: All recipient addresses masked
+- Stale threshold: Data > 1 hour old marked stale with refresh
+- Retry: Only for server-eligible attempts
+- Tests: 8 cases covering channels, codes, masking, stale, retry"
+
+git push -u origin feat/build-notification-delivery-diagnostics
+
+
+BRANCH 4: SCIM Provisioning Dashboard
+===========================================================
+
+git checkout feat/add-scim-provisioning-sync-dashboard
+git add .
+git commit -m "feat(provisioning): add SCIM sync dashboard with status, diagnostics, resync
+
+- Health status: Allowlisted (healthy, degraded, down)
+- Outcomes: 5-metric grid (users created, updated, deactivated, skipped, failed)
+- Resync: Confirmation dialog, idempotency key
+- Stale threshold: Data > 15 minutes old
+- Security: Bearer tokens/raw attributes never rendered
+- Tests: 8 cases covering health states, metrics, resync, auth"
+
+git push -u origin feat/add-scim-provisioning-sync-dashboard
+
+
+VERIFY ALL BRANCHES
+===========================================================
+
+git branch -v
+
+You should see all 4 branches tracking their remote counterparts with [origin/...] status
+
+
+THAT'S IT!
+===========================================================
+
+All 4 branches are now committed and pushed.
+
+Next:
+1. Go to GitHub/GitLab to verify
+2. Create pull requests (optional)
+3. Run: npm test, npm run lint, npm run build

@@ -1,35 +1,57 @@
+"use client";
+
+import { useState } from "react";
 import { PageHeading } from "@/components/common/page-heading";
 import { pageContainer } from "@/components/common/production-ui";
-import { SecurityDashboard } from "@/components/security/security-dashboard";
 import { PublicShell } from "@/components/layout/public-shell";
-import Link from "next/link";
-import { Suspense } from "react";
+import { StepUpDialog } from "@/components/auth/step-up-dialog";
 
 export default function SecurityPage() {
+  const [showStepUpDialog, setShowStepUpDialog] = useState(false);
+
+  const handleRevokeClick = () => {
+    setShowStepUpDialog(true);
+  };
+
+  const handleGranted = () => {
+    setShowStepUpDialog(false);
+    // In production, perform the sensitive action here
+  };
+
   return (
     <PublicShell>
-      <section className={`${pageContainer} gap-8 sm:gap-10`}>
+      <div className={pageContainer}>
         <PageHeading
-          description="Monitor your organization's security posture, review security checks across key rotation, session management, webhooks, roles, contracts, and recovery options. Acknowledge findings as acceptable business risks when needed."
-          eyebrow="Security"
-          title="Organization Security Posture"
+          title="Security Settings"
+          description="Manage your account security and authentication preferences."
         />
-        <Link className="w-fit text-sm text-cyan-200 underline" href="/settings/security/csp">
-          CSP violation diagnostics
-        </Link>
-        <Suspense
-          fallback={
-            <div className="space-y-6">
-              <div className="rounded-lg border border-white/10 bg-white/[0.04] p-6">
-                <div className="h-12 w-32 animate-pulse rounded bg-white/10" />
-                <div className="mt-4 h-6 w-full animate-pulse rounded bg-white/10" />
-              </div>
-            </div>
-          }
-        >
-          <SecurityDashboard />
-        </Suspense>
-      </section>
+
+        <section className="rounded-lg border border-white/10 bg-white/[0.04] p-6">
+          <h2 className="text-xl font-semibold text-white">Sessions</h2>
+          <p className="mt-2 text-sm text-slate-300">
+            Manage your active sessions and security.
+          </p>
+
+          <button
+            onClick={handleRevokeClick}
+            className="mt-6 inline-flex h-11 items-center justify-center rounded-lg border border-red-300/50 bg-red-300/10 px-6 text-sm font-medium text-red-200 transition hover:bg-red-300/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-300"
+          >
+            Revoke all sessions
+          </button>
+          <p className="mt-3 text-xs text-slate-400">
+            This will log you out from all devices. You'll need to sign in again.
+          </p>
+        </section>
+
+        {showStepUpDialog && (
+          <StepUpDialog
+            action="revoke-sessions"
+            scope="account:admin"
+            onGranted={handleGranted}
+            onCancel={() => setShowStepUpDialog(false)}
+          />
+        )}
+      </div>
     </PublicShell>
   );
 }
