@@ -563,7 +563,8 @@ export function getEvaluationAgeMs(posture: SecurityPosture): number {
 }
 
 /**
- * Formats the evaluation time in a human-readable way.
+ * Formats the evaluation time as a relative age in a human-readable way.
+ * Returns format like "2m ago", "3h ago", etc.
  */
 export function formatEvaluationAge(posture: SecurityPosture): string {
   const ageMs = getEvaluationAgeMs(posture);
@@ -575,6 +576,21 @@ export function formatEvaluationAge(posture: SecurityPosture): string {
   if (ageMinutes < 60) return `${ageMinutes}m ago`;
   if (ageHours < 24) return `${ageHours}h ago`;
   return `${ageDays}d ago`;
+}
+
+/**
+ * Gets the exact ISO timestamp when the security posture was evaluated.
+ */
+export function getEvaluationTimestamp(posture: SecurityPosture): string {
+  return posture.evaluatedAt;
+}
+
+/**
+ * Determines if the security posture data should be considered stale.
+ * Uses configurable threshold (default: 24 hours).
+ */
+export function isEvaluationStale(posture: SecurityPosture, maxAgeMs: number = 86400000): boolean {
+  return getEvaluationAgeMs(posture) > maxAgeMs;
 }
 
 /**

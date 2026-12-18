@@ -11,6 +11,8 @@ import {
   getMostCriticalSeverity,
   groupChecksByCategory,
   formatEvaluationAge,
+  getEvaluationTimestamp,
+  isEvaluationStale,
   type SecurityPosture,
 } from "@/lib/api/security-posture";
 import { SecurityPostureScore } from "./security-posture-score";
@@ -18,6 +20,7 @@ import { SecurityChecksList } from "./security-checks-list";
 import { SecurityCategorySummary } from "./security-category-summary";
 import { SecurityRefreshButton } from "./security-refresh-button";
 import { SecurityExportButton } from "./security-export-button";
+import { SecurityTimestamp } from "./security-timestamp";
 
 export function SecurityDashboard() {
   const { user, token } = useAuthSession();
@@ -147,7 +150,8 @@ export function SecurityDashboard() {
   const mostCritical = getMostCriticalSeverity(posture);
   const summary = getPostureSummary(posture);
   const categorized = groupChecksByCategory(posture.checks);
-  const lastEvaluated = formatEvaluationAge(posture);
+  const evaluationStale = isEvaluationStale(posture);
+  const evaluationTimestamp = getEvaluationTimestamp(posture);
 
   return (
     <div className="space-y-8">
@@ -156,7 +160,12 @@ export function SecurityDashboard() {
         <div>
           <h2 className="text-2xl font-bold text-white">Security Posture</h2>
           <p className="mt-1 text-sm text-slate-400">
-            {summary} • Evaluated {lastEvaluated}
+            {summary} • Evaluated{" "}
+            <SecurityTimestamp
+              timestamp={evaluationTimestamp}
+              mode="relative"
+              showStaleIndicator={evaluationStale}
+            />
             {!posture.isFresh && posture.stalenessDays && (
               <span className="ml-2 inline-block rounded-full bg-yellow-500/10 px-2 py-1 text-xs text-yellow-300">
                 Data stale ({posture.stalenessDays}d old)

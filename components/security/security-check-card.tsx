@@ -10,6 +10,7 @@ import {
   type SecurityCheck,
 } from "@/lib/api/security-posture";
 import { SecurityCheckAcknowledge } from "./security-check-acknowledge";
+import { SecurityTimestamp } from "./security-timestamp";
 
 interface SecurityCheckCardProps {
   check: SecurityCheck;
@@ -213,7 +214,12 @@ export function SecurityCheckCard({
           {/* Metadata */}
           <div className="border-t border-white/10 pt-3 text-xs text-slate-500">
             <p>
-              Last evaluated: {new Date(check.evaluatedAt).toLocaleString()}
+              Last evaluated:{" "}
+              <SecurityTimestamp
+                timestamp={check.evaluatedAt}
+                mode="both"
+                showStaleIndicator={true}
+              />
             </p>
             {check.owner && <p>Owner: {check.owner}</p>}
           </div>
