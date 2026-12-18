@@ -1,140 +1,279 @@
-/**
- * Proof renewal and supersession linkage (#168).
- *
- * There is no supersession/renewal field anywhere in this repo's proof
- * schemas (ProofListItem, SignedCredential, ProofSummary) or its OpenAPI
- * spec — renewing means creating an entirely new proof via the existing
- * real proof-creation endpoints (POST /proofs/minimum-income etc.) and
- * remembering the predecessor -> successor relationship, since the backend
- * has nowhere to store that link. This store is that client-local linkage
- * layer, persisted per user; it never mutates or revokes the predecessor
- * proof itself, which is the whole point — "the predecessor remains
- * independently verifiable" (#168's own acceptance criterion) requires
- * leaving it exactly as the backend already has it.
- */
+import { appConfig } from "@/config/app";
+import { apiClient, bearer } from "@/lib/api/client";
+import { ApiError } from "@/lib/errors";
+import { readStoredSession } from "@/lib/session";
+import { validateApiResponse } from "@/lib/validation/runtime-response";
+import {
+  isCompatibleRenewalType,
+  isRenewalIntentActive,
+  proofLineageRecordSchema,
+  proofRenewalIntentSchema,
+  type ProofLineageNode,
+  type ProofLineageRecord,
+  type ProofRenewalIntent,
+} from "@/lib/validation/proof-renewal";
+import type { ProofListItem } from "@/lib/api/proofs-list";
 
-const STORAGE_KEY_PREFIX = "earnproof.proof-renewals.";
-
-export interface RenewalLinkRecord {
-  id: string;
-  predecessorId: string;
-  successorId: string;
-  createdAt: string;
-}
-
-function storageKey(userId: string): string {
-  return `${STORAGE_KEY_PREFIX}${userId}`;
-}
-
-function isRenewalLinkRecord(value: unknown): value is RenewalLinkRecord {
-  if (typeof value !== "object" || value === null) return false;
-  const r = value as Record<string, unknown>;
-  return (
-    typeof r.id === "string" &&
-    typeof r.predecessorId === "string" &&
-    typeof r.successorId === "string" &&
-    typeof r.createdAt === "string"
-  );
-}
-
-function readAll(userId: string): RenewalLinkRecord[] {
-  if (typeof window === "undefined") return [];
-  try {
-    const raw = window.localStorage.getItem(storageKey(userId));
-    if (!raw) return [];
-    const parsed: unknown = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return [];
-    return parsed.filter(isRenewalLinkRecord);
-  } catch {
-    return [];
-  }
-}
-
-function writeAll(userId: string, records: RenewalLinkRecord[]): void {
-  if (typeof window === "undefined") return;
-  window.localStorage.setItem(storageKey(userId), JSON.stringify(records));
-}
-
-export function listRenewalLinks(userId: string): RenewalLinkRecord[] {
-  return readAll(userId);
-}
-
-/** The successor a proof was renewed into, if any. */
-export function findSuccessorOf(userId: string, proofId: string): RenewalLinkRecord | null {
-  return readAll(userId).find((link) => link.predecessorId === proofId) ?? null;
-}
-
-/** The predecessor a proof was renewed from, if any. */
-export function findPredecessorOf(userId: string, proofId: string): RenewalLinkRecord | null {
-  return readAll(userId).find((link) => link.successorId === proofId) ?? null;
-}
+export type { ProofLineageNode, ProofLineageRecord, ProofRenewalIntent };
 
 export class DuplicateSuccessorError extends Error {
-  constructor() {
-    super("This proof has already been renewed; a proof can only have one successor");
+  constructor(message = "This proof has already been renewed; a proof can only have one successor.") {
+    super(message);
     this.name = "DuplicateSuccessorError";
   }
 }
 
 export class RenewalCycleError extends Error {
-  constructor() {
-    super("This renewal would create a cycle in the predecessor/successor chain");
+  constructor(message = "This renewal would create a cycle in the predecessor/successor chain.") {
+    super(message);
     this.name = "RenewalCycleError";
   }
 }
 
-/**
- * Records that `successorId` renews `predecessorId`. Blocks two failure
- * modes #168 explicitly calls out:
- *  - Duplicate successor submissions: a predecessor that already has a
- *    successor cannot be renewed again (retry-safe: the caller should
- *    treat an existing link for the same pair as success, not call this
- *    twice for the same successor).
- *  - Cycles: walking the successor's own predecessor chain must never
- *    reach back to `predecessorId` (or `successorId` itself), which would
- *    make A supersede B supersede A.
- */
-export function recordRenewal(
-  userId: string,
-  predecessorId: string,
-  successorId: string,
-): RenewalLinkRecord {
-  if (predecessorId === successorId) {
+function resolveAuthHeaders(tenantId: string, token?: string): Record<string, string> {
+  if (!tenantId || !tenantId.trim()) {
+    throw new Error("A tenant scope is required for proof renewal and lineage.");
+  }
+  const resolvedToken = token?.trim() || readStoredSession()?.token || "";
+  if (!resolvedToken) {
+    throw new Error("Authentication required for proof renewal and lineage.");
+  }
+  return {
+    ...bearer(resolvedToken),
+    "X-Tenant-Id": tenantId,
+  };
+}
+
+function proofPath(proofId: string): string {
+  return `/proofs/${encodeURIComponent(proofId)}`;
+}
+
+function ifMatch(version: number): Record<string, string> {
+  return { "If-Match": `"${version}"` };
+}
+
+function assertIntent(
+  value: unknown,
+  expectedTenantId: string,
+  expectedPredecessorId: string,
+): ProofRenewalIntent {
+  const intent = validateApiResponse(proofRenewalIntentSchema, value);
+  if (
+    intent.tenantId !== expectedTenantId ||
+    intent.network !== appConfig.stellarNetwork ||
+    intent.predecessorId !== expectedPredecessorId
+  ) {
+    throw new Error("Renewal intent tenant, network, or proof scope mismatch.");
+  }
+  if (intent.successorId && intent.successorId === intent.predecessorId) {
     throw new RenewalCycleError();
   }
-
-  const records = readAll(userId);
-
-  const existingSuccessor = records.find((link) => link.predecessorId === predecessorId);
-  if (existingSuccessor) {
-    throw new DuplicateSuccessorError();
+  if (intent.status === "COMPLETED" && (!intent.completedAt || !intent.successorId)) {
+    throw new Error("Renewal completion was not confirmed.");
   }
+  if (intent.status === "CANCELLED" && !intent.cancelledAt) {
+    throw new Error("Renewal cancellation was not confirmed.");
+  }
+  return intent;
+}
 
-  // Walk predecessorId's own chain backward (predecessor of predecessor of
-  // ...); if it ever reaches successorId, linking would close a cycle.
-  let cursor: string | null = predecessorId;
-  const visited = new Set<string>();
-  while (cursor) {
-    if (visited.has(cursor)) break; // already-corrupt chain; don't loop forever
-    visited.add(cursor);
-    const link: RenewalLinkRecord | undefined = records.find((l) => l.successorId === cursor);
-    if (!link) break;
-    if (link.predecessorId === successorId) {
+function assertLineage(
+  value: unknown,
+  expectedTenantId: string,
+  expectedProofId: string,
+): ProofLineageRecord {
+  const lineage = validateApiResponse(proofLineageRecordSchema, value);
+  if (
+    lineage.proofId !== expectedProofId ||
+    lineage.tenantId !== expectedTenantId ||
+    lineage.network !== appConfig.stellarNetwork
+  ) {
+    throw new Error("Proof lineage tenant, network, or proof scope mismatch.");
+  }
+  if (lineage.predecessor) {
+    if (!lineage.predecessor.immutable) {
+      throw new Error("Predecessor lineage reference must be immutable.");
+    }
+    if (lineage.predecessor.proofId === expectedProofId) {
       throw new RenewalCycleError();
     }
-    cursor = link.predecessorId;
+  }
+  if (lineage.successor) {
+    if (lineage.successor.proofId === expectedProofId) {
+      throw new RenewalCycleError();
+    }
+    if (lineage.predecessor && lineage.predecessor.proofId === lineage.successor.proofId) {
+      throw new RenewalCycleError();
+    }
+  }
+  const activeIntent = lineage.activeIntent
+    ? assertIntent(lineage.activeIntent, expectedTenantId, expectedProofId)
+    : null;
+
+  return {
+    ...lineage,
+    activeIntent,
+  };
+}
+
+/**
+ * Fetches authoritative tenant- and network-scoped lineage for a proof.
+ * Legacy localStorage keys (earnproof.proof-renewals.*) are never read or
+ * migrated; supersession is never inferred from browser storage.
+ */
+export async function getProofLineage(
+  tenantId: string,
+  proofId: string,
+  options: { token?: string; signal?: AbortSignal } = {},
+): Promise<ProofLineageRecord> {
+  const params = new URLSearchParams({
+    tenantId,
+    network: appConfig.stellarNetwork,
+  });
+  const response = await apiClient<unknown>({
+    path: `${proofPath(proofId)}/lineage?${params.toString()}`,
+    method: "GET",
+    headers: resolveAuthHeaders(tenantId, options.token),
+    signal: options.signal,
+    skipCoalescing: true,
+  });
+  return assertLineage(response, tenantId, proofId);
+}
+
+/**
+ * Creates or idempotently recovers a server-backed renewal intent.
+ * Retrying with the same Idempotency-Key never creates multiple successors.
+ */
+export async function createRenewalIntent(
+  tenantId: string,
+  predecessorId: string,
+  predecessorType: ProofListItem["type"],
+  idempotencyKey: string,
+  options: { token?: string; signal?: AbortSignal; now?: number } = {},
+): Promise<ProofRenewalIntent> {
+  if (!idempotencyKey || !idempotencyKey.trim()) {
+    throw new Error("An idempotency key is required to start proof renewal.");
+  }
+  const now = options.now ?? Date.now();
+  try {
+    const response = await apiClient<unknown>({
+      path: `${proofPath(predecessorId)}/renewals`,
+      method: "POST",
+      headers: {
+        ...resolveAuthHeaders(tenantId, options.token),
+        "Idempotency-Key": idempotencyKey,
+      },
+      body: JSON.stringify({
+        tenantId,
+        network: appConfig.stellarNetwork,
+        predecessorType,
+      }),
+      signal: options.signal,
+    });
+    const intent = assertIntent(response, tenantId, predecessorId);
+    if (intent.status === "OPEN" && now >= Date.parse(intent.expiresAt)) {
+      throw new Error("Renewal intent has expired. Refresh lineage before retrying.");
+    }
+    return intent;
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 409 && /already renewed|duplicate/i.test(error.message)) {
+      throw new DuplicateSuccessorError(error.message);
+    }
+    throw error;
+  }
+}
+
+/**
+ * Atomically binds a newly created compatible successor proof to an open
+ * renewal intent with If-Match optimistic concurrency and Idempotency-Key
+ * replay protection, keeping the predecessor proof immutable.
+ */
+export async function completeRenewalIntent(
+  tenantId: string,
+  intent: ProofRenewalIntent,
+  successor: { id: string; type: ProofListItem["type"] },
+  idempotencyKey: string,
+  options: { token?: string; signal?: AbortSignal; now?: number } = {},
+): Promise<ProofLineageRecord> {
+  if (!idempotencyKey || !idempotencyKey.trim()) {
+    throw new Error("An idempotency key is required to complete proof renewal.");
+  }
+  const now = options.now ?? Date.now();
+  if (!isRenewalIntentActive(intent, tenantId, appConfig.stellarNetwork, now)) {
+    throw new Error("Renewal intent is expired or no longer open. Refresh lineage.");
+  }
+  if (successor.id === intent.predecessorId) {
+    throw new RenewalCycleError();
+  }
+  if (!isCompatibleRenewalType(intent.predecessorType, successor.type)) {
+    throw new Error("Renewal must produce the same proof type as the original.");
   }
 
-  const record: RenewalLinkRecord = {
-    id:
-      typeof crypto !== "undefined" && "randomUUID" in crypto
-        ? crypto.randomUUID()
-        : `renewal_${Date.now()}_${Math.random().toString(36).slice(2)}`,
-    predecessorId,
-    successorId,
-    createdAt: new Date().toISOString(),
-  };
-  records.push(record);
-  writeAll(userId, records);
-  return record;
+  try {
+    const response = await apiClient<unknown>({
+      path: `${proofPath(intent.predecessorId)}/renewals/${encodeURIComponent(intent.id)}/complete`,
+      method: "POST",
+      headers: {
+        ...resolveAuthHeaders(tenantId, options.token),
+        ...ifMatch(intent.version),
+        "Idempotency-Key": idempotencyKey,
+      },
+      body: JSON.stringify({
+        tenantId,
+        network: appConfig.stellarNetwork,
+        successorId: successor.id,
+        successorType: successor.type,
+      }),
+      signal: options.signal,
+    });
+
+    const lineage = assertLineage(response, tenantId, intent.predecessorId);
+    if (!lineage.successor || lineage.successor.proofId !== successor.id) {
+      throw new Error("Server did not confirm the successor lineage link.");
+    }
+    return lineage;
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 409) {
+      if (/cycle/i.test(error.message)) {
+        throw new RenewalCycleError(error.message);
+      }
+      if (/already renewed|duplicate/i.test(error.message)) {
+        throw new DuplicateSuccessorError(error.message);
+      }
+    }
+    throw error;
+  }
+}
+
+/**
+ * Cancels an open renewal intent using If-Match optimistic concurrency.
+ */
+export async function cancelRenewalIntent(
+  tenantId: string,
+  intent: ProofRenewalIntent,
+  options: { token?: string; signal?: AbortSignal } = {},
+): Promise<ProofRenewalIntent> {
+  if (
+    intent.tenantId !== tenantId ||
+    intent.network !== appConfig.stellarNetwork ||
+    intent.status !== "OPEN"
+  ) {
+    throw new Error("Only an active renewal intent in the current tenant and network can be cancelled.");
+  }
+
+  const response = await apiClient<unknown>({
+    path: `${proofPath(intent.predecessorId)}/renewals/${encodeURIComponent(intent.id)}/cancel`,
+    method: "POST",
+    headers: {
+      ...resolveAuthHeaders(tenantId, options.token),
+      ...ifMatch(intent.version),
+    },
+    signal: options.signal,
+  });
+
+  const cancelled = assertIntent(response, tenantId, intent.predecessorId);
+  if (cancelled.id !== intent.id || cancelled.version <= intent.version || cancelled.status !== "CANCELLED") {
+    throw new Error("Renewal cancellation was not confirmed.");
+  }
+  return cancelled;
 }

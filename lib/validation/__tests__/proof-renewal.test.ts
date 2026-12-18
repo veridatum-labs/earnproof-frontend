@@ -1,68 +1,64 @@
-import { checkRenewalEligibility, isCompatibleRenewalType } from "../proof-renewal";
-import type { ProofListItem } from "@/lib/api/proofs-list";
-
-function makeProof(overrides: Partial<ProofListItem> = {}): ProofListItem {
-  return {
-    id: "proof-1",
-    type: "MINIMUM_INCOME",
-    status: "VALID",
-    issuerId: "issuer-1",
-    issuerName: "Acme Issuer",
-    createdAt: "2026-01-01T00:00:00.000Z",
-    expiresAt: "2026-02-01T00:00:00.000Z",
-    revokedAt: null,
-    summary: { assetCode: "USDC" },
-    ...overrides,
-  };
-}
+import {
+  checkRenewalEligibility,
+  isCompatibleRenewalType,
+  isRenewalIntentActive,
+  isRenewalIntentExpired,
+} from "../proof-renewal";
+import { makeProofItem, makeRenewalIntent, TEST_TENANT_ID } from "@/tests/fixtures/proof-renewal-api";
 
 describe("checkRenewalEligibility", () => {
   it("allows renewal of a valid proof by its own issuer", () => {
-    const proof = makeProof();
+    const proof = makeProofItem();
     expect(checkRenewalEligibility(proof, "issuer-1")).toEqual({ eligible: true });
   });
 
   it("blocks renewal of a revoked proof (negative case)", () => {
-    const proof = makeProof({ status: "REVOKED", revokedAt: "2026-01-15T00:00:00.000Z" });
+    const proof = makeProofItem({ status: "REVOKED", revokedAt: "2026-01-15T00:00:00.000Z" });
     const result = checkRenewalEligibility(proof, "issuer-1");
     expect(result.eligible).toBe(false);
+    if (!result.eligible) {
+      expect(result.reason).toMatch(/revoked/i);
+    }
   });
 
   it("blocks renewal by a caller that is not the issuing owner (authorization case)", () => {
-    const proof = makeProof({ issuerId: "issuer-1" });
+    const proof = makeProofItem({ issuerId: "issuer-1" });
     const result = checkRenewalEligibility(proof, "issuer-2");
     expect(result.eligible).toBe(false);
   });
 
-  it("blocks renewal of an expired-but-not-revoked proof only if actually revoked, not merely expired", () => {
-    // Expiry alone is exactly the case renewal exists to solve — an
-    // expired (not revoked) proof must remain renewable.
-    const proof = makeProof({ status: "EXPIRED" });
+  it("allows renewal of an expired-but-not-revoked proof (boundary case)", () => {
+    const proof = makeProofItem({ status: "EXPIRED", revokedAt: null });
     expect(checkRenewalEligibility(proof, "issuer-1")).toEqual({ eligible: true });
-  });
-
-  it("gives a specific reason string for each rejection", () => {
-    const revoked = makeProof({ status: "REVOKED", revokedAt: "2026-01-15T00:00:00.000Z" });
-    const result = checkRenewalEligibility(revoked, "issuer-1");
-    if (!result.eligible) {
-      expect(result.reason).toMatch(/revoked/i);
-    } else {
-      throw new Error("expected ineligible result");
-    }
   });
 });
 
 describe("isCompatibleRenewalType", () => {
-  it("allows renewing into the same proof type", () => {
+  it("allows renewing into the same proof type and blocks cross-type combinations", () => {
     expect(isCompatibleRenewalType("MINIMUM_INCOME", "MINIMUM_INCOME")).toBe(true);
-  });
-
-  it("blocks renewing into a different proof type (incompatible-type case)", () => {
     expect(isCompatibleRenewalType("MINIMUM_INCOME", "PAYMENT_RECEIPT")).toBe(false);
-  });
-
-  it("blocks every cross-type combination", () => {
     expect(isCompatibleRenewalType("PAYMENT_RECEIPT", "RECURRING_INCOME")).toBe(false);
     expect(isCompatibleRenewalType("RECURRING_INCOME", "MINIMUM_INCOME")).toBe(false);
+  });
+});
+
+describe("exact-boundary renewal intent expiry", () => {
+  const expiry = "2026-06-01T12:00:00.000Z";
+  const expiryMs = Date.parse(expiry);
+
+  it("treats OPEN intent as active 1ms before expiry and expired at exact expiry", () => {
+    const intent = makeRenewalIntent({ expiresAt: expiry });
+
+    expect(isRenewalIntentExpired(intent, expiryMs - 1)).toBe(false);
+    expect(isRenewalIntentActive(intent, TEST_TENANT_ID, "testnet", expiryMs - 1)).toBe(true);
+
+    expect(isRenewalIntentExpired(intent, expiryMs)).toBe(true);
+    expect(isRenewalIntentActive(intent, TEST_TENANT_ID, "testnet", expiryMs)).toBe(false);
+  });
+
+  it("rejects cross-tenant and cross-network renewal intents", () => {
+    const intent = makeRenewalIntent({ expiresAt: expiry });
+    expect(isRenewalIntentActive(intent, "other-tenant", "testnet", expiryMs - 1)).toBe(false);
+    expect(isRenewalIntentActive(intent, TEST_TENANT_ID, "public", expiryMs - 1)).toBe(false);
   });
 });

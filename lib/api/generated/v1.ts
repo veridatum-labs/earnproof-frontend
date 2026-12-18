@@ -232,7 +232,6 @@ export interface Organization {
   slug: string;
   website?: string | null;
   status: "ACTIVE" | "PENDING" | "SUSPENDED" | "REVOKED" | "DELETED";
-  createdAt?: string | null;
 }
 
 export interface ApiKey {
@@ -448,4 +447,233 @@ export interface WalletRotationProofRequest {
   challengeId: string;
   signature: string;
   network: "testnet" | "public";
+}
+
+export interface ArchivalBlocker {
+  kind: "ACTIVE_ISSUER" | "ACTIVE_WEBHOOK" | "PENDING_APPROVAL" | "ACTIVE_API_KEY";
+  id: string;
+  label: string;
+}
+
+export interface OrganizationExportJob {
+  id: string;
+  organizationId: string;
+  status: "QUEUED" | "PROCESSING" | "READY" | "FAILED" | "EXPIRED" | "CANCELLED";
+  version: number;
+  progressPercent: number;
+  stage: string | null;
+  requestedAt: string;
+  updatedAt: string;
+  readyAt: string | null;
+  expiresAt: string | null;
+  cancelledAt: string | null;
+  failureReason: string | null;
+  auditRef: string;
+}
+
+export interface OrganizationExportDownload {
+  exportId: string;
+  organizationId: string;
+  downloadUrl: string;
+  expiresAt: string;
+  sha256: string;
+  contentType: string;
+  byteSize: number;
+  auditRef: string;
+}
+
+export interface OrganizationStepUpState {
+  grantId: string;
+  organizationId: string;
+  action: "organization.archive";
+  verifiedAt: string;
+  expiresAt: string;
+  auditRef: string;
+}
+
+export interface OrganizationStepUpChallenge {
+  id: string;
+  organizationId: string;
+  action: "organization.archive";
+  walletAddress: string;
+  network: "testnet" | "public";
+  message: string;
+  expiresAt: string;
+}
+
+export interface OrganizationStepUpVerifyRequest {
+  challengeId: string;
+  signature: string;
+  network: "testnet" | "public";
+}
+
+export interface OrganizationArchivalPreflight {
+  organizationId: string;
+  organizationVersion: number;
+  eligible: boolean;
+  blockers: Array<ArchivalBlocker>;
+  latestExport: OrganizationExportJob | null;
+  stepUp: OrganizationStepUpState | null;
+  retentionDays: number;
+  auditRef: string;
+  checkedAt: string;
+}
+
+export interface OrganizationArchiveRequest {
+  exportJobId: string;
+  stepUpGrantId: string;
+  typedConfirmation: string;
+}
+
+export interface OrganizationArchiveResult {
+  organization: Organization;
+  auditRef: string;
+  archivedAt: string;
+}
+
+export interface ProofLineageNode {
+  proofId: string;
+  issuerId: string;
+  type: "MINIMUM_INCOME" | "PAYMENT_RECEIPT" | "RECURRING_INCOME";
+  linkedAt: string;
+  immutable: boolean;
+}
+
+export interface ProofRenewalIntent {
+  id: string;
+  tenantId: string;
+  network: "testnet" | "public";
+  predecessorId: string;
+  predecessorType: "MINIMUM_INCOME" | "PAYMENT_RECEIPT" | "RECURRING_INCOME";
+  status: "OPEN" | "COMPLETED" | "CANCELLED" | "EXPIRED";
+  version: number;
+  expiresAt: string;
+  createdAt: string;
+  completedAt: string | null;
+  cancelledAt: string | null;
+  successorId: string | null;
+  auditRef: string;
+}
+
+export interface ProofLineageRecord {
+  proofId: string;
+  tenantId: string;
+  network: "testnet" | "public";
+  version: number;
+  predecessor: ProofLineageNode | null;
+  successor: ProofLineageNode | null;
+  activeIntent: ProofRenewalIntent | null;
+  auditRef: string;
+}
+
+export interface ProofRenewalIntentRequest {
+  tenantId: string;
+  network: "testnet" | "public";
+  predecessorType: "MINIMUM_INCOME" | "PAYMENT_RECEIPT" | "RECURRING_INCOME";
+}
+
+export interface ProofRenewalCompleteRequest {
+  tenantId: string;
+  network: "testnet" | "public";
+  successorId: string;
+  successorType: "MINIMUM_INCOME" | "PAYMENT_RECEIPT" | "RECURRING_INCOME";
+}
+
+export interface ActivationAcknowledger {
+  acknowledgerId: string;
+  role: "ISSUER" | "SUBJECT" | "ORGANIZATION_ADMIN" | "WITNESS";
+  label: string;
+}
+
+export interface ActivationCommitment {
+  acknowledgerId: string;
+  proofId: string;
+  network: "testnet" | "public";
+  commitmentHash: string;
+  committedAt: string;
+}
+
+export interface ProofActivationAcknowledgementEvidence {
+  proofId: string;
+  network: "testnet" | "public";
+  requiredThreshold: number;
+  requiredAcknowledgers: Array<ActivationAcknowledger>;
+  commitments: Array<ActivationCommitment>;
+  activatesAt: string;
+  activationDeadlineAt: string | null;
+  observedAt: string;
+  staleAfter: string;
+  auditRef: string;
+}
+
+export interface PrivacyRequestTimelineEvent {
+  id: string;
+  status: "SUBMITTED" | "IDENTITY_CONFIRMED" | "IN_REVIEW" | "PROCESSING" | "READY" | "COMPLETED" | "PARTIALLY_COMPLETED" | "REJECTED" | "EXPIRED" | "CANCELLED";
+  occurredAt: string;
+  summary: string;
+}
+
+export interface PrivacyRequestRecord {
+  id: string;
+  userId: string;
+  type: "ACCESS" | "CORRECTION" | "EXPORT" | "RESTRICTION" | "DELETION";
+  status: "SUBMITTED" | "IDENTITY_CONFIRMED" | "IN_REVIEW" | "PROCESSING" | "READY" | "COMPLETED" | "PARTIALLY_COMPLETED" | "REJECTED" | "EXPIRED" | "CANCELLED";
+  submittedAt: string;
+  dueAt: string;
+  updatedAt: string;
+  resultAvailable: boolean;
+  resultExpiresAt: string | null;
+  immutableLedgerScopeNote: string | null;
+  timeline: Array<PrivacyRequestTimelineEvent>;
+  auditRef: string;
+}
+
+export interface PrivacyIdentityConfirmation {
+  grantId: string;
+  userId: string;
+  verifiedAt: string;
+  expiresAt: string;
+  auditRef: string;
+}
+
+export interface PrivacyIdentityChallenge {
+  id: string;
+  userId: string;
+  walletAddress: string;
+  network: "testnet" | "public";
+  message: string;
+  expiresAt: string;
+}
+
+export interface PrivacyIdentityVerifyRequest {
+  challengeId: string;
+  signature: string;
+  network: "testnet" | "public";
+}
+
+export interface CreatePrivacyRequestInput {
+  type: "ACCESS" | "CORRECTION" | "EXPORT" | "RESTRICTION" | "DELETION";
+  details: string;
+  acknowledgedImmutableLedger: boolean;
+}
+
+export interface PrivacyRequestListResponse {
+  userId: string;
+  requests: Array<PrivacyRequestRecord>;
+  identityConfirmation: PrivacyIdentityConfirmation | null;
+  auditRef: string;
+}
+
+export interface PrivacyResultRetrievalRequest {
+  identityGrantId: string;
+}
+
+export interface PrivacyRequestResult {
+  requestId: string;
+  userId: string;
+  downloadUrl: string | null;
+  expiresAt: string;
+  sha256: string | null;
+  summary: string;
+  auditRef: string;
 }

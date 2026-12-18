@@ -7,8 +7,7 @@ import { pageContainer } from "@/components/common/production-ui";
 import { PublicShell } from "@/components/layout/public-shell";
 import { OrganizationArchivalWorkflow } from "@/components/organizations/organization-archival-workflow";
 import { getOrganization } from "@/lib/api/organizations";
-import { getIssuers } from "@/lib/api/issuers";
-import type { Organization, Issuer } from "@/lib/api/generated/v1";
+import type { Organization } from "@/lib/api/generated/v1";
 import { readStoredSession } from "@/lib/session";
 
 export default function OrganizationArchivePage() {
@@ -17,7 +16,6 @@ export default function OrganizationArchivePage() {
   const session = readStoredSession();
 
   const [organization, setOrganization] = useState<Organization | null>(null);
-  const [issuers, setIssuers] = useState<Issuer[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [isFetching, setIsFetching] = useState(true);
   const loading = Boolean(session) && isFetching;
@@ -27,24 +25,31 @@ export default function OrganizationArchivePage() {
       return;
     }
 
+    const controller = new AbortController();
     let active = true;
+
     void Promise.resolve().then(async () => {
-      const controller = new AbortController();
+      if (!active || controller.signal.aborted) {
+        return;
+      }
+      setOrganization(null);
+      setError(null);
+      setIsFetching(true);
       try {
-        const [org, issuerList] = await Promise.all([
-          getOrganization(session.token, params.id, controller.signal),
-          getIssuers(session.token, controller.signal),
-        ]);
-        if (active) {
+        const org = await getOrganization(session.token, params.id, controller.signal);
+        if (active && !controller.signal.aborted) {
+          if (org.id !== params.id) {
+            setError("Organization boundary mismatch.");
+            return;
+          }
           setOrganization(org);
-          setIssuers(issuerList);
         }
       } catch {
-        if (active) {
+        if (active && !controller.signal.aborted) {
           setError("Could not load organization details.");
         }
       } finally {
-        if (active) {
+        if (active && !controller.signal.aborted) {
           setIsFetching(false);
         }
       }
@@ -52,6 +57,7 @@ export default function OrganizationArchivePage() {
 
     return () => {
       active = false;
+      controller.abort();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [params.id, session?.token]);
@@ -69,7 +75,11 @@ export default function OrganizationArchivePage() {
           <p className="text-sm text-slate-300">Sign in to manage this organization.</p>
         )}
 
-        {session && loading && <p className="text-sm text-slate-300">Loading...</p>}
+        {session && loading && (
+          <p className="text-sm text-slate-300" role="status" aria-live="polite">
+            Loading...
+          </p>
+        )}
 
         {session && error && (
           <p className="text-sm text-rose-200" role="alert">
@@ -79,9 +89,8 @@ export default function OrganizationArchivePage() {
 
         {session && organization && (
           <OrganizationArchivalWorkflow
-            key={organization.id}
+            key={`${session.user.id}:${organization.id}`}
             organization={organization}
-            issuers={issuers}
             token={session.token}
             userId={session.user.id}
             onArchived={(updated) => {

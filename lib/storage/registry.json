@@ -311,12 +311,11 @@
       "schemaVersion": 1,
       "owner": "lib/proof-renewal/store.ts",
       "accessors": [
-        "lib/proof-renewal/store.ts",
         "lib/sessions/logout.ts"
       ],
-      "retention": "Kept per account until browser data is cleared.",
-      "cleanup": "Invalid shapes are discarded on read.",
-      "description": "Predecessor and successor proof links. user-scoped by account id."
+      "retention": "Deprecated legacy key; no longer read or written. Purged on logout.",
+      "cleanup": "Removed by purgeRevokedSession() on logout.",
+      "description": "Legacy predecessor and successor proof links (#168). Replaced by server-backed lineage records in #316."
     },
     {
       "id": "ORGANIZATION_EXPORTS",
@@ -329,12 +328,11 @@
       "schemaVersion": 1,
       "owner": "lib/organization-archival/store.ts",
       "accessors": [
-        "lib/organization-archival/store.ts",
         "lib/sessions/logout.ts"
       ],
-      "retention": "Each export carries expiresAt (EXPORT_RETENTION_DAYS).",
-      "cleanup": "Invalid shapes are discarded on read.",
-      "description": "Organization export request records. user-scoped by account id."
+      "retention": "Deprecated legacy key; no longer read or written. Purged on logout.",
+      "cleanup": "Removed by purgeRevokedSession() on logout.",
+      "description": "Legacy organization export request records (#172). Replaced by server-side API jobs in #315."
     },
     {
       "id": "ORGANIZATION_ARCHIVAL_REAUTH",
@@ -347,12 +345,11 @@
       "schemaVersion": 1,
       "owner": "lib/organization-archival/store.ts",
       "accessors": [
-        "lib/organization-archival/store.ts",
         "lib/sessions/logout.ts"
       ],
-      "retention": "One ISO timestamp per account; the freshness window is enforced by the reader.",
-      "cleanup": "Overwritten on each re-authentication. Holds a timestamp only, never a credential.",
-      "description": "Time of the last re-authentication used to gate archival actions. user-scoped by account id."
+      "retention": "Deprecated legacy key; no longer read or written. Purged on logout.",
+      "cleanup": "Removed by purgeRevokedSession() on logout.",
+      "description": "Legacy archival re-authentication timestamp (#172). Replaced by server-side step-up authorization in #315."
     },
     {
       "id": "APPROVAL_STORE",

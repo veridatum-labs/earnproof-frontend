@@ -2076,6 +2076,788 @@
           }
         ]
       }
+    },
+    "/organizations/{organizationId}/archival/preflight": {
+      "parameters": [
+        {
+          "name": "organizationId",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "get": {
+        "operationId": "getOrganizationArchivalPreflight",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "description": "Returns authoritative server-side archival readiness, active blocking resources, latest export job state, active step-up authorization state, organization version, and audit reference for the organization.",
+        "responses": {
+          "200": {
+            "description": "Authoritative archival preflight state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrganizationArchivalPreflight"
+                }
+              }
+            }
+          },
+          "401": { "description": "Authentication required" },
+          "403": { "description": "Organization access denied" },
+          "404": { "description": "Organization or endpoint not found" }
+        }
+      }
+    },
+    "/organizations/{organizationId}/exports": {
+      "parameters": [
+        {
+          "name": "organizationId",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "post": {
+        "operationId": "createOrganizationExportJob",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "description": "Starts a server-side organization archival export job. Requires an Idempotency-Key header. Never manufactures READY state client-side.",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Authoritative export job state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrganizationExportJob"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "Export job accepted and queued",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrganizationExportJob"
+                }
+              }
+            }
+          },
+          "401": { "description": "Authentication required" },
+          "403": { "description": "Organization access denied" },
+          "404": { "description": "Organization or endpoint not found" },
+          "409": { "description": "Active export job conflict or idempotency mismatch" }
+        }
+      }
+    },
+    "/organizations/{organizationId}/exports/{exportId}": {
+      "parameters": [
+        {
+          "name": "organizationId",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "exportId",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "get": {
+        "operationId": "getOrganizationExportJob",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "description": "Returns authoritative server-side progress, expiry, and audit reference for an organization export job.",
+        "responses": {
+          "200": {
+            "description": "Authoritative export job state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrganizationExportJob"
+                }
+              }
+            }
+          },
+          "401": { "description": "Authentication required" },
+          "403": { "description": "Organization access denied" },
+          "404": { "description": "Export job not found" },
+          "410": { "description": "Export job expired" }
+        }
+      }
+    },
+    "/organizations/{organizationId}/exports/{exportId}/cancel": {
+      "parameters": [
+        {
+          "name": "organizationId",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "exportId",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "post": {
+        "operationId": "cancelOrganizationExportJob",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "description": "Cancels an in-progress organization export job with optimistic concurrency via If-Match and returns the confirmed CANCELLED state with an audit reference.",
+        "parameters": [
+          {
+            "name": "If-Match",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Confirmed cancelled export job",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrganizationExportJob"
+                }
+              }
+            }
+          },
+          "401": { "description": "Authentication required" },
+          "403": { "description": "Organization access denied" },
+          "404": { "description": "Export job not found" },
+          "409": { "description": "Stale version or terminal job state" }
+        }
+      }
+    },
+    "/organizations/{organizationId}/exports/{exportId}/download": {
+      "parameters": [
+        {
+          "name": "organizationId",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "exportId",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "post": {
+        "operationId": "createOrganizationExportDownload",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "description": "Issues a short-lived server-signed download reference for a READY, unexpired organization export job. Expired or non-READY exports fail closed with 410 or 409.",
+        "responses": {
+          "200": {
+            "description": "Verified download reference",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrganizationExportDownload"
+                }
+              }
+            }
+          },
+          "401": { "description": "Authentication required" },
+          "403": { "description": "Organization access denied" },
+          "404": { "description": "Export job not found" },
+          "409": { "description": "Export is not READY" },
+          "410": { "description": "Export has expired" }
+        }
+      }
+    },
+    "/organizations/{organizationId}/archival/step-up/challenges": {
+      "parameters": [
+        {
+          "name": "organizationId",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "post": {
+        "operationId": "createOrganizationArchivalStepUpChallenge",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "description": "Issues a single-use step-up authentication challenge bound to the organization, action, wallet, and Stellar network.",
+        "responses": {
+          "200": {
+            "description": "Server-issued step-up challenge",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrganizationStepUpChallenge"
+                }
+              }
+            }
+          },
+          "401": { "description": "Authentication required" },
+          "403": { "description": "Organization access denied" },
+          "404": { "description": "Organization or endpoint not found" }
+        }
+      }
+    },
+    "/organizations/{organizationId}/archival/step-up/verify": {
+      "parameters": [
+        {
+          "name": "organizationId",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "post": {
+        "operationId": "verifyOrganizationArchivalStepUp",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "description": "Verifies a signed step-up challenge and returns a server-owned step-up authorization grant with expiry and audit reference.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OrganizationStepUpVerifyRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Server-verified step-up authorization state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrganizationStepUpState"
+                }
+              }
+            }
+          },
+          "401": { "description": "Authentication required" },
+          "403": { "description": "Step-up verification denied" },
+          "409": { "description": "Challenge already consumed or replayed" },
+          "410": { "description": "Challenge expired" }
+        }
+      }
+    },
+    "/organizations/{organizationId}/archive": {
+      "parameters": [
+        {
+          "name": "organizationId",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "post": {
+        "operationId": "archiveOrganization",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "description": "Archives an organization after verifying server-side preflight eligibility, an unexpired READY export job, a valid step-up authorization grant, exact typed confirmation, and optimistic concurrency via If-Match.",
+        "parameters": [
+          {
+            "name": "If-Match",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OrganizationArchiveRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Confirmed archival result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrganizationArchiveResult"
+                }
+              }
+            }
+          },
+          "401": { "description": "Authentication required" },
+          "403": { "description": "Organization archival denied or step-up required" },
+          "404": { "description": "Organization or endpoint not found" },
+          "409": { "description": "Stale organization version, active blockers, or non-READY export" },
+          "410": { "description": "Export or step-up authorization expired" }
+        }
+      }
+    },
+    "/proofs/{proofId}/lineage": {
+      "parameters": [
+        {
+          "name": "proofId",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "get": {
+        "operationId": "getProofLineage",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "description": "Returns authoritative tenant- and network-scoped predecessor/successor lineage and any open renewal intent for a proof.",
+        "responses": {
+          "200": {
+            "description": "Authoritative proof lineage",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProofLineageRecord"
+                }
+              }
+            }
+          },
+          "401": { "description": "Authentication required" },
+          "403": { "description": "Tenant or proof access denied" },
+          "404": { "description": "Proof or lineage endpoint not found" }
+        }
+      }
+    },
+    "/proofs/{proofId}/renewals": {
+      "parameters": [
+        {
+          "name": "proofId",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "post": {
+        "operationId": "createProofRenewalIntent",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "description": "Creates or idempotently recovers a server-backed renewal intent bound to tenant, network, and immutable predecessor reference. Retries with the same Idempotency-Key never create duplicate successors.",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProofRenewalIntentRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Authoritative renewal intent",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProofRenewalIntent"
+                }
+              }
+            }
+          },
+          "401": { "description": "Authentication required" },
+          "403": { "description": "Not authorized to renew this proof" },
+          "404": { "description": "Proof or endpoint not found" },
+          "409": { "description": "Proof already renewed, revoked, or conflicting intent exists" }
+        }
+      }
+    },
+    "/proofs/{proofId}/renewals/{intentId}/complete": {
+      "parameters": [
+        {
+          "name": "proofId",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "intentId",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "post": {
+        "operationId": "completeProofRenewalIntent",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "description": "Atomically binds a newly created compatible successor proof to an open renewal intent with If-Match optimistic concurrency and Idempotency-Key replay protection, leaving the predecessor immutable.",
+        "parameters": [
+          {
+            "name": "If-Match",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProofRenewalCompleteRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Confirmed lineage record with linked successor",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProofLineageRecord"
+                }
+              }
+            }
+          },
+          "401": { "description": "Authentication required" },
+          "403": { "description": "Not authorized to complete renewal" },
+          "404": { "description": "Renewal intent not found" },
+          "409": { "description": "Stale version, duplicate successor, or cycle detected" },
+          "410": { "description": "Renewal intent expired" }
+        }
+      }
+    },
+    "/proofs/{proofId}/renewals/{intentId}/cancel": {
+      "parameters": [
+        {
+          "name": "proofId",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "intentId",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "post": {
+        "operationId": "cancelProofRenewalIntent",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "description": "Cancels an open proof renewal intent with If-Match optimistic concurrency.",
+        "parameters": [
+          {
+            "name": "If-Match",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Confirmed cancelled renewal intent",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProofRenewalIntent"
+                }
+              }
+            }
+          },
+          "401": { "description": "Authentication required" },
+          "403": { "description": "Not authorized to cancel renewal" },
+          "404": { "description": "Renewal intent not found" },
+          "409": { "description": "Stale version or terminal intent state" }
+        }
+      }
+    },
+    "/privacy/requests": {
+      "get": {
+        "operationId": "listPrivacyRequests",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "description": "Returns authoritative user-scoped privacy requests (access, correction, export, restriction, deletion), status timelines, statutory deadlines, and current step-up identity confirmation state.",
+        "responses": {
+          "200": {
+            "description": "Authoritative privacy request workspace state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PrivacyRequestListResponse"
+                }
+              }
+            }
+          },
+          "401": { "description": "Authentication required" },
+          "403": { "description": "Access denied" },
+          "404": { "description": "Privacy request endpoint not found" }
+        }
+      },
+      "post": {
+        "operationId": "createPrivacyRequest",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "description": "Creates a user privacy request with Idempotency-Key replay protection. Deletion requests cover mutable off-chain records only and never promise erasure of immutable ledger data.",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreatePrivacyRequestInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Created privacy request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PrivacyRequestRecord"
+                }
+              }
+            }
+          },
+          "401": { "description": "Authentication required" },
+          "403": { "description": "Identity confirmation or authorization required" },
+          "409": { "description": "Duplicate open privacy request conflict" }
+        }
+      }
+    },
+    "/privacy/step-up/challenges": {
+      "post": {
+        "operationId": "createPrivacyIdentityChallenge",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "description": "Issues a single-use wallet signing challenge for privacy identity confirmation.",
+        "responses": {
+          "200": {
+            "description": "Server-issued identity confirmation challenge",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PrivacyIdentityChallenge"
+                }
+              }
+            }
+          },
+          "401": { "description": "Authentication required" },
+          "403": { "description": "Access denied" }
+        }
+      }
+    },
+    "/privacy/step-up/verify": {
+      "post": {
+        "operationId": "verifyPrivacyIdentityChallenge",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "description": "Verifies a signed privacy identity confirmation challenge and returns a short-lived server-owned authorization grant required for result retrieval.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PrivacyIdentityVerifyRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Verified privacy identity confirmation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PrivacyIdentityConfirmation"
+                }
+              }
+            }
+          },
+          "401": { "description": "Authentication required" },
+          "403": { "description": "Verification denied" },
+          "409": { "description": "Challenge already consumed" },
+          "410": { "description": "Challenge expired" }
+        }
+      }
+    },
+    "/privacy/requests/{requestId}/result": {
+      "parameters": [
+        {
+          "name": "requestId",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "post": {
+        "operationId": "retrievePrivacyRequestResult",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "description": "Issues a verified short-lived result artifact for a completed privacy request. Requires a recent server-verified identity confirmation grant.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PrivacyResultRetrievalRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Verified privacy request result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PrivacyRequestResult"
+                }
+              }
+            }
+          },
+          "401": { "description": "Authentication required" },
+          "403": { "description": "Recent identity confirmation required" },
+          "404": { "description": "Privacy request not found" },
+          "409": { "description": "Privacy request result is not ready" },
+          "410": { "description": "Result or identity confirmation expired" }
+        }
+      }
     }
   },
   "components": {
@@ -4023,6 +4805,890 @@
               "public"
             ]
           }
+        }
+      },
+      "ArchivalBlocker": {
+        "type": "object",
+        "required": [
+          "kind",
+          "id",
+          "label"
+        ],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "ACTIVE_ISSUER",
+              "ACTIVE_WEBHOOK",
+              "PENDING_APPROVAL",
+              "ACTIVE_API_KEY"
+            ]
+          },
+          "id": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          }
+        }
+      },
+      "OrganizationExportJob": {
+        "type": "object",
+        "required": [
+          "id",
+          "organizationId",
+          "status",
+          "version",
+          "progressPercent",
+          "stage",
+          "requestedAt",
+          "updatedAt",
+          "readyAt",
+          "expiresAt",
+          "cancelledAt",
+          "failureReason",
+          "auditRef"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "organizationId": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "QUEUED",
+              "PROCESSING",
+              "READY",
+              "FAILED",
+              "EXPIRED",
+              "CANCELLED"
+            ]
+          },
+          "version": {
+            "type": "integer"
+          },
+          "progressPercent": {
+            "type": "integer"
+          },
+          "stage": {
+            "type": "string",
+            "nullable": true
+          },
+          "requestedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "readyAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "cancelledAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "failureReason": {
+            "type": "string",
+            "nullable": true
+          },
+          "auditRef": {
+            "type": "string"
+          }
+        }
+      },
+      "OrganizationExportDownload": {
+        "type": "object",
+        "required": [
+          "exportId",
+          "organizationId",
+          "downloadUrl",
+          "expiresAt",
+          "sha256",
+          "contentType",
+          "byteSize",
+          "auditRef"
+        ],
+        "properties": {
+          "exportId": {
+            "type": "string"
+          },
+          "organizationId": {
+            "type": "string"
+          },
+          "downloadUrl": {
+            "type": "string"
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "sha256": {
+            "type": "string"
+          },
+          "contentType": {
+            "type": "string"
+          },
+          "byteSize": {
+            "type": "integer"
+          },
+          "auditRef": {
+            "type": "string"
+          }
+        }
+      },
+      "OrganizationStepUpState": {
+        "type": "object",
+        "required": [
+          "grantId",
+          "organizationId",
+          "action",
+          "verifiedAt",
+          "expiresAt",
+          "auditRef"
+        ],
+        "properties": {
+          "grantId": {
+            "type": "string"
+          },
+          "organizationId": {
+            "type": "string"
+          },
+          "action": {
+            "type": "string",
+            "enum": [
+              "organization.archive"
+            ]
+          },
+          "verifiedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "auditRef": {
+            "type": "string"
+          }
+        }
+      },
+      "OrganizationStepUpChallenge": {
+        "type": "object",
+        "required": [
+          "id",
+          "organizationId",
+          "action",
+          "walletAddress",
+          "network",
+          "message",
+          "expiresAt"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "organizationId": {
+            "type": "string"
+          },
+          "action": {
+            "type": "string",
+            "enum": [
+              "organization.archive"
+            ]
+          },
+          "walletAddress": {
+            "type": "string",
+            "pattern": "^G[A-Z2-7]{55}$"
+          },
+          "network": {
+            "type": "string",
+            "enum": [
+              "testnet",
+              "public"
+            ]
+          },
+          "message": {
+            "type": "string"
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "OrganizationStepUpVerifyRequest": {
+        "type": "object",
+        "required": [
+          "challengeId",
+          "signature",
+          "network"
+        ],
+        "properties": {
+          "challengeId": {
+            "type": "string"
+          },
+          "signature": {
+            "type": "string"
+          },
+          "network": {
+            "type": "string",
+            "enum": [
+              "testnet",
+              "public"
+            ]
+          }
+        }
+      },
+      "OrganizationArchivalPreflight": {
+        "type": "object",
+        "required": [
+          "organizationId",
+          "organizationVersion",
+          "eligible",
+          "blockers",
+          "latestExport",
+          "stepUp",
+          "retentionDays",
+          "auditRef",
+          "checkedAt"
+        ],
+        "properties": {
+          "organizationId": {
+            "type": "string"
+          },
+          "organizationVersion": {
+            "type": "integer"
+          },
+          "eligible": {
+            "type": "boolean"
+          },
+          "blockers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ArchivalBlocker"
+            }
+          },
+          "latestExport": {
+            "$ref": "#/components/schemas/OrganizationExportJob",
+            "nullable": true
+          },
+          "stepUp": {
+            "$ref": "#/components/schemas/OrganizationStepUpState",
+            "nullable": true
+          },
+          "retentionDays": {
+            "type": "integer"
+          },
+          "auditRef": {
+            "type": "string"
+          },
+          "checkedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "OrganizationArchiveRequest": {
+        "type": "object",
+        "required": [
+          "exportJobId",
+          "stepUpGrantId",
+          "typedConfirmation"
+        ],
+        "properties": {
+          "exportJobId": {
+            "type": "string"
+          },
+          "stepUpGrantId": {
+            "type": "string"
+          },
+          "typedConfirmation": {
+            "type": "string"
+          }
+        }
+      },
+      "OrganizationArchiveResult": {
+        "type": "object",
+        "required": [
+          "organization",
+          "auditRef",
+          "archivedAt"
+        ],
+        "properties": {
+          "organization": {
+            "$ref": "#/components/schemas/Organization"
+          },
+          "auditRef": {
+            "type": "string"
+          },
+          "archivedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "ProofLineageNode": {
+        "type": "object",
+        "required": [
+          "proofId",
+          "issuerId",
+          "type",
+          "linkedAt",
+          "immutable"
+        ],
+        "properties": {
+          "proofId": {
+            "type": "string"
+          },
+          "issuerId": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "MINIMUM_INCOME",
+              "PAYMENT_RECEIPT",
+              "RECURRING_INCOME"
+            ]
+          },
+          "linkedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "immutable": {
+            "type": "boolean"
+          }
+        }
+      },
+      "ProofRenewalIntent": {
+        "type": "object",
+        "required": [
+          "id",
+          "tenantId",
+          "network",
+          "predecessorId",
+          "predecessorType",
+          "status",
+          "version",
+          "expiresAt",
+          "createdAt",
+          "completedAt",
+          "cancelledAt",
+          "successorId",
+          "auditRef"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "tenantId": {
+            "type": "string"
+          },
+          "network": {
+            "type": "string",
+            "enum": [
+              "testnet",
+              "public"
+            ]
+          },
+          "predecessorId": {
+            "type": "string"
+          },
+          "predecessorType": {
+            "type": "string",
+            "enum": [
+              "MINIMUM_INCOME",
+              "PAYMENT_RECEIPT",
+              "RECURRING_INCOME"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "OPEN",
+              "COMPLETED",
+              "CANCELLED",
+              "EXPIRED"
+            ]
+          },
+          "version": {
+            "type": "integer"
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "completedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "cancelledAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "successorId": {
+            "type": "string",
+            "nullable": true
+          },
+          "auditRef": {
+            "type": "string"
+          }
+        }
+      },
+      "ProofLineageRecord": {
+        "type": "object",
+        "required": [
+          "proofId",
+          "tenantId",
+          "network",
+          "version",
+          "predecessor",
+          "successor",
+          "activeIntent",
+          "auditRef"
+        ],
+        "properties": {
+          "proofId": {
+            "type": "string"
+          },
+          "tenantId": {
+            "type": "string"
+          },
+          "network": {
+            "type": "string",
+            "enum": [
+              "testnet",
+              "public"
+            ]
+          },
+          "version": {
+            "type": "integer"
+          },
+          "predecessor": {
+            "$ref": "#/components/schemas/ProofLineageNode",
+            "nullable": true
+          },
+          "successor": {
+            "$ref": "#/components/schemas/ProofLineageNode",
+            "nullable": true
+          },
+          "activeIntent": {
+            "$ref": "#/components/schemas/ProofRenewalIntent",
+            "nullable": true
+          },
+          "auditRef": {
+            "type": "string"
+          }
+        }
+      },
+      "ProofRenewalIntentRequest": {
+        "type": "object",
+        "required": [
+          "tenantId",
+          "network",
+          "predecessorType"
+        ],
+        "properties": {
+          "tenantId": {
+            "type": "string"
+          },
+          "network": {
+            "type": "string",
+            "enum": [
+              "testnet",
+              "public"
+            ]
+          },
+          "predecessorType": {
+            "type": "string",
+            "enum": [
+              "MINIMUM_INCOME",
+              "PAYMENT_RECEIPT",
+              "RECURRING_INCOME"
+            ]
+          }
+        }
+      },
+      "ProofRenewalCompleteRequest": {
+        "type": "object",
+        "required": [
+          "tenantId",
+          "network",
+          "successorId",
+          "successorType"
+        ],
+        "properties": {
+          "tenantId": {
+            "type": "string"
+          },
+          "network": {
+            "type": "string",
+            "enum": [
+              "testnet",
+              "public"
+            ]
+          },
+          "successorId": {
+            "type": "string"
+          },
+          "successorType": {
+            "type": "string",
+            "enum": [
+              "MINIMUM_INCOME",
+              "PAYMENT_RECEIPT",
+              "RECURRING_INCOME"
+            ]
+          }
+        }
+      },
+      "ActivationAcknowledger": {
+        "type": "object",
+        "required": [
+          "acknowledgerId",
+          "role",
+          "label"
+        ],
+        "properties": {
+          "acknowledgerId": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "ISSUER",
+              "SUBJECT",
+              "ORGANIZATION_ADMIN",
+              "WITNESS"
+            ]
+          },
+          "label": {
+            "type": "string"
+          }
+        }
+      },
+      "ActivationCommitment": {
+        "type": "object",
+        "required": [
+          "acknowledgerId",
+          "proofId",
+          "network",
+          "commitmentHash",
+          "committedAt"
+        ],
+        "properties": {
+          "acknowledgerId": {
+            "type": "string"
+          },
+          "proofId": {
+            "type": "string"
+          },
+          "network": {
+            "type": "string",
+            "enum": [
+              "testnet",
+              "public"
+            ]
+          },
+          "commitmentHash": {
+            "type": "string"
+          },
+          "committedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "ProofActivationAcknowledgementEvidence": {
+        "type": "object",
+        "required": [
+          "proofId",
+          "network",
+          "requiredThreshold",
+          "requiredAcknowledgers",
+          "commitments",
+          "activatesAt",
+          "activationDeadlineAt",
+          "observedAt",
+          "staleAfter",
+          "auditRef"
+        ],
+        "properties": {
+          "proofId": {
+            "type": "string"
+          },
+          "network": {
+            "type": "string",
+            "enum": [
+              "testnet",
+              "public"
+            ]
+          },
+          "requiredThreshold": {
+            "type": "integer"
+          },
+          "requiredAcknowledgers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ActivationAcknowledger"
+            }
+          },
+          "commitments": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ActivationCommitment"
+            }
+          },
+          "activatesAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "activationDeadlineAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "observedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "staleAfter": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "auditRef": {
+            "type": "string"
+          }
+        }
+      },
+      "PrivacyRequestTimelineEvent": {
+        "type": "object",
+        "required": [
+          "id",
+          "status",
+          "occurredAt",
+          "summary"
+        ],
+        "properties": {
+          "id": { "type": "string" },
+          "status": {
+            "type": "string",
+            "enum": [
+              "SUBMITTED",
+              "IDENTITY_CONFIRMED",
+              "IN_REVIEW",
+              "PROCESSING",
+              "READY",
+              "COMPLETED",
+              "PARTIALLY_COMPLETED",
+              "REJECTED",
+              "EXPIRED",
+              "CANCELLED"
+            ]
+          },
+          "occurredAt": { "type": "string", "format": "date-time" },
+          "summary": { "type": "string" }
+        }
+      },
+      "PrivacyRequestRecord": {
+        "type": "object",
+        "required": [
+          "id",
+          "userId",
+          "type",
+          "status",
+          "submittedAt",
+          "dueAt",
+          "updatedAt",
+          "resultAvailable",
+          "resultExpiresAt",
+          "immutableLedgerScopeNote",
+          "timeline",
+          "auditRef"
+        ],
+        "properties": {
+          "id": { "type": "string" },
+          "userId": { "type": "string" },
+          "type": {
+            "type": "string",
+            "enum": [
+              "ACCESS",
+              "CORRECTION",
+              "EXPORT",
+              "RESTRICTION",
+              "DELETION"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "SUBMITTED",
+              "IDENTITY_CONFIRMED",
+              "IN_REVIEW",
+              "PROCESSING",
+              "READY",
+              "COMPLETED",
+              "PARTIALLY_COMPLETED",
+              "REJECTED",
+              "EXPIRED",
+              "CANCELLED"
+            ]
+          },
+          "submittedAt": { "type": "string", "format": "date-time" },
+          "dueAt": { "type": "string", "format": "date-time" },
+          "updatedAt": { "type": "string", "format": "date-time" },
+          "resultAvailable": { "type": "boolean" },
+          "resultExpiresAt": { "type": "string", "format": "date-time", "nullable": true },
+          "immutableLedgerScopeNote": { "type": "string", "nullable": true },
+          "timeline": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PrivacyRequestTimelineEvent"
+            }
+          },
+          "auditRef": { "type": "string" }
+        }
+      },
+      "PrivacyIdentityConfirmation": {
+        "type": "object",
+        "required": [
+          "grantId",
+          "userId",
+          "verifiedAt",
+          "expiresAt",
+          "auditRef"
+        ],
+        "properties": {
+          "grantId": { "type": "string" },
+          "userId": { "type": "string" },
+          "verifiedAt": { "type": "string", "format": "date-time" },
+          "expiresAt": { "type": "string", "format": "date-time" },
+          "auditRef": { "type": "string" }
+        }
+      },
+      "PrivacyIdentityChallenge": {
+        "type": "object",
+        "required": [
+          "id",
+          "userId",
+          "walletAddress",
+          "network",
+          "message",
+          "expiresAt"
+        ],
+        "properties": {
+          "id": { "type": "string" },
+          "userId": { "type": "string" },
+          "walletAddress": { "type": "string", "pattern": "^G[A-Z2-7]{55}$" },
+          "network": { "type": "string", "enum": ["testnet", "public"] },
+          "message": { "type": "string" },
+          "expiresAt": { "type": "string", "format": "date-time" }
+        }
+      },
+      "PrivacyIdentityVerifyRequest": {
+        "type": "object",
+        "required": [
+          "challengeId",
+          "signature",
+          "network"
+        ],
+        "properties": {
+          "challengeId": { "type": "string" },
+          "signature": { "type": "string" },
+          "network": { "type": "string", "enum": ["testnet", "public"] }
+        }
+      },
+      "CreatePrivacyRequestInput": {
+        "type": "object",
+        "required": [
+          "type",
+          "details",
+          "acknowledgedImmutableLedger"
+        ],
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "ACCESS",
+              "CORRECTION",
+              "EXPORT",
+              "RESTRICTION",
+              "DELETION"
+            ]
+          },
+          "details": { "type": "string" },
+          "acknowledgedImmutableLedger": { "type": "boolean" }
+        }
+      },
+      "PrivacyRequestListResponse": {
+        "type": "object",
+        "required": [
+          "userId",
+          "requests",
+          "identityConfirmation",
+          "auditRef"
+        ],
+        "properties": {
+          "userId": { "type": "string" },
+          "requests": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PrivacyRequestRecord"
+            }
+          },
+          "identityConfirmation": {
+            "$ref": "#/components/schemas/PrivacyIdentityConfirmation",
+            "nullable": true
+          },
+          "auditRef": { "type": "string" }
+        }
+      },
+      "PrivacyResultRetrievalRequest": {
+        "type": "object",
+        "required": [
+          "identityGrantId"
+        ],
+        "properties": {
+          "identityGrantId": { "type": "string" }
+        }
+      },
+      "PrivacyRequestResult": {
+        "type": "object",
+        "required": [
+          "requestId",
+          "userId",
+          "downloadUrl",
+          "expiresAt",
+          "sha256",
+          "summary",
+          "auditRef"
+        ],
+        "properties": {
+          "requestId": { "type": "string" },
+          "userId": { "type": "string" },
+          "downloadUrl": { "type": "string", "nullable": true },
+          "expiresAt": { "type": "string", "format": "date-time" },
+          "sha256": { "type": "string", "nullable": true },
+          "summary": { "type": "string" },
+          "auditRef": { "type": "string" }
         }
       }
     }

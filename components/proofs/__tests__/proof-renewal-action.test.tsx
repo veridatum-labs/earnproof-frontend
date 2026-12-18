@@ -1,39 +1,48 @@
+/**
+ * @jest-environment jsdom
+ */
+
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { ApiError } from "@/lib/errors";
 import { ProofRenewalAction } from "../proof-renewal-action";
-import { recordRenewal } from "@/lib/proof-renewal/store";
-import type { ProofListItem } from "@/lib/api/proofs-list";
+import * as renewalStore from "@/lib/proof-renewal/store";
+import {
+  makeLineageNode,
+  makeLineageRecord,
+  makeProofItem,
+  makeRenewalIntent,
+  TEST_ISSUER_ID,
+  TEST_TENANT_ID,
+} from "@/tests/fixtures/proof-renewal-api";
 
-const USER_ID = "user-1";
-const ISSUER_ID = "issuer-1";
-
-function makeProof(overrides: Partial<ProofListItem> = {}): ProofListItem {
+jest.mock("@/lib/proof-renewal/store", () => {
+  const actual = jest.requireActual("@/lib/proof-renewal/store");
   return {
-    id: "proof-1",
-    type: "MINIMUM_INCOME",
-    status: "VALID",
-    issuerId: ISSUER_ID,
-    issuerName: "Acme Issuer",
-    createdAt: "2026-01-01T00:00:00.000Z",
-    expiresAt: "2026-02-01T00:00:00.000Z",
-    revokedAt: null,
-    summary: { assetCode: "USDC", assetIssuer: "GISSUER" },
-    ...overrides,
+    ...actual,
+    getProofLineage: jest.fn(),
+    createRenewalIntent: jest.fn(),
+    completeRenewalIntent: jest.fn(),
+    cancelRenewalIntent: jest.fn(),
   };
-}
-
-beforeEach(() => {
-  window.localStorage.clear();
 });
 
+const mockedStore = renewalStore as jest.Mocked<typeof renewalStore>;
+
 describe("ProofRenewalAction", () => {
-  it("shows a disabled explanation instead of a Renew button for a revoked proof (negative/eligibility case)", () => {
-    const proof = makeProof({ status: "REVOKED", revokedAt: "2026-01-15T00:00:00.000Z" });
+  beforeEach(() => {
+    window.localStorage.clear();
+    jest.resetAllMocks();
+  });
+
+  it("shows Renewal unavailable for a revoked proof without calling lineage API", () => {
+    const proof = makeProofItem({ status: "REVOKED", revokedAt: "2026-01-15T00:00:00.000Z" });
 
     render(
       <ProofRenewalAction
-        userId={USER_ID}
+        tenantId={TEST_TENANT_ID}
+        token="tok-1"
         predecessor={proof}
-        callerIssuerId={ISSUER_ID}
+        callerIssuerId={TEST_ISSUER_ID}
         onCreateSuccessor={jest.fn()}
         onRenewed={jest.fn()}
       />,
@@ -41,88 +50,137 @@ describe("ProofRenewalAction", () => {
 
     expect(screen.queryByRole("button", { name: /renew/i })).not.toBeInTheDocument();
     expect(screen.getByText("Renewal unavailable")).toBeInTheDocument();
+    expect(mockedStore.getProofLineage).not.toHaveBeenCalled();
   });
 
-  it("shows a disabled explanation for a caller that does not own the proof (authorization case)", () => {
-    const proof = makeProof({ issuerId: "issuer-1" });
+  it("shows Renewal unavailable for a non-owner caller (authorization case)", () => {
+    const proof = makeProofItem({ issuerId: TEST_ISSUER_ID });
 
     render(
       <ProofRenewalAction
-        userId={USER_ID}
+        tenantId={TEST_TENANT_ID}
+        token="tok-1"
         predecessor={proof}
-        callerIssuerId="issuer-2"
+        callerIssuerId="other-issuer"
         onCreateSuccessor={jest.fn()}
         onRenewed={jest.fn()}
       />,
     );
 
     expect(screen.getByText("Renewal unavailable")).toBeInTheDocument();
+    expect(mockedStore.getProofLineage).not.toHaveBeenCalled();
   });
 
-  it("shows the Renew button for an eligible (expired, owned, not revoked) proof (boundary case)", () => {
-    const proof = makeProof({ status: "EXPIRED" });
+  it("ignores legacy localStorage supersession records (regression)", async () => {
+    window.localStorage.setItem(
+      "earnproof.proof-renewals.tenant-1",
+      JSON.stringify([
+        {
+          id: "legacy-1",
+          predecessorId: "proof-1",
+          successorId: "proof-local-99",
+          createdAt: "2026-01-01T00:00:00.000Z",
+        },
+      ]),
+    );
+    mockedStore.getProofLineage.mockResolvedValue(makeLineageRecord({ successor: null }));
 
     render(
       <ProofRenewalAction
-        userId={USER_ID}
-        predecessor={proof}
-        callerIssuerId={ISSUER_ID}
+        tenantId={TEST_TENANT_ID}
+        token="tok-1"
+        predecessor={makeProofItem({ status: "EXPIRED" })}
+        callerIssuerId={TEST_ISSUER_ID}
         onCreateSuccessor={jest.fn()}
         onRenewed={jest.fn()}
       />,
     );
 
-    expect(screen.getByRole("button", { name: /renew this proof/i })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: /renew this proof/i })).toBeEnabled();
+    expect(screen.queryByText(/already renewed/i)).not.toBeInTheDocument();
   });
 
-  it("passes only safe policy fields (asset identity) to onCreateSuccessor, not sensitive data", async () => {
-    const proof = makeProof();
-    const onCreateSuccessor = jest.fn().mockResolvedValue({ id: "proof-2", type: "MINIMUM_INCOME" });
-
-    render(
-      <ProofRenewalAction
-        userId={USER_ID}
-        predecessor={proof}
-        callerIssuerId={ISSUER_ID}
-        onCreateSuccessor={onCreateSuccessor}
-        onRenewed={jest.fn()}
-      />,
-    );
-
-    fireEvent.click(screen.getByRole("button", { name: /renew this proof/i }));
-
-    await waitFor(() => {
-      expect(onCreateSuccessor).toHaveBeenCalledWith({
-        assetCode: "USDC",
-        assetIssuer: "GISSUER",
-      });
+  it("creates intent, passes safe policy fields, completes renewal, and calls onRenewed", async () => {
+    const intent = makeRenewalIntent();
+    const confirmed = makeLineageRecord({
+      version: 2,
+      successor: makeLineageNode({ proofId: "proof-2" }),
+      auditRef: "audit-confirmed-1",
     });
-  });
+    mockedStore.getProofLineage.mockResolvedValue(makeLineageRecord());
+    mockedStore.createRenewalIntent.mockResolvedValue(intent);
+    mockedStore.completeRenewalIntent.mockResolvedValue(confirmed);
 
-  it("records the renewal link and calls onRenewed on success", async () => {
-    const proof = makeProof();
     const onCreateSuccessor = jest.fn().mockResolvedValue({ id: "proof-2", type: "MINIMUM_INCOME" });
     const onRenewed = jest.fn();
 
     render(
       <ProofRenewalAction
-        userId={USER_ID}
-        predecessor={proof}
-        callerIssuerId={ISSUER_ID}
+        tenantId={TEST_TENANT_ID}
+        token="tok-1"
+        predecessor={makeProofItem()}
+        callerIssuerId={TEST_ISSUER_ID}
         onCreateSuccessor={onCreateSuccessor}
         onRenewed={onRenewed}
       />,
     );
 
-    fireEvent.click(screen.getByRole("button", { name: /renew this proof/i }));
+    const button = await screen.findByRole("button", { name: /renew this proof/i });
+    fireEvent.click(button);
 
     await waitFor(() => {
-      expect(onRenewed).toHaveBeenCalledWith("proof-2");
+      expect(onCreateSuccessor).toHaveBeenCalledWith(
+        { assetCode: "USDC", assetIssuer: "GISSUER" },
+        expect.objectContaining({ intentId: "intent-1" }),
+      );
+      expect(onRenewed).toHaveBeenCalledWith("proof-2", confirmed);
     });
+    expect(await screen.findByText(/already renewed/i)).toBeInTheDocument();
   });
 
-  it("rejects a successor of an incompatible type without recording a link (incompatible-type case)", async () => {
-    const proof = makeProof({ type: "MINIMUM_INCOME" });
+  it("reuses created successor and idempotency key on retry so multiple successors are never created", async () => {
+    const intent = makeRenewalIntent();
+    const confirmed = makeLineageRecord({
+      version: 2,
+      successor: makeLineageNode({ proofId: "proof-2" }),
+    });
+    mockedStore.getProofLineage.mockResolvedValue(makeLineageRecord());
+    mockedStore.createRenewalIntent.mockResolvedValue(intent);
+    mockedStore.completeRenewalIntent
+      .mockRejectedValueOnce(new Error("Temporary network timeout"))
+      .mockResolvedValueOnce(confirmed);
+
+    const onCreateSuccessor = jest.fn().mockResolvedValue({ id: "proof-2", type: "MINIMUM_INCOME" });
+    const onRenewed = jest.fn();
+
+    render(
+      <ProofRenewalAction
+        tenantId={TEST_TENANT_ID}
+        token="tok-1"
+        predecessor={makeProofItem()}
+        callerIssuerId={TEST_ISSUER_ID}
+        onCreateSuccessor={onCreateSuccessor}
+        onRenewed={onRenewed}
+      />,
+    );
+
+    const button = await screen.findByRole("button", { name: /renew this proof/i });
+    fireEvent.click(button);
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Temporary network timeout");
+
+    fireEvent.click(screen.getByRole("button", { name: /renew this proof/i }));
+
+    await waitFor(() => expect(onRenewed).toHaveBeenCalledWith("proof-2", confirmed));
+    expect(onCreateSuccessor).toHaveBeenCalledTimes(1);
+    const firstKey = mockedStore.completeRenewalIntent.mock.calls[0][3];
+    const secondKey = mockedStore.completeRenewalIntent.mock.calls[1][3];
+    expect(secondKey).toBe(firstKey);
+  });
+
+  it("rejects incompatible successor types without calling completeRenewalIntent", async () => {
+    mockedStore.getProofLineage.mockResolvedValue(makeLineageRecord());
+    mockedStore.createRenewalIntent.mockResolvedValue(makeRenewalIntent());
     const onCreateSuccessor = jest
       .fn()
       .mockResolvedValue({ id: "proof-2", type: "PAYMENT_RECEIPT" });
@@ -130,58 +188,93 @@ describe("ProofRenewalAction", () => {
 
     render(
       <ProofRenewalAction
-        userId={USER_ID}
-        predecessor={proof}
-        callerIssuerId={ISSUER_ID}
+        tenantId={TEST_TENANT_ID}
+        token="tok-1"
+        predecessor={makeProofItem({ type: "MINIMUM_INCOME" })}
+        callerIssuerId={TEST_ISSUER_ID}
         onCreateSuccessor={onCreateSuccessor}
         onRenewed={onRenewed}
       />,
     );
 
-    fireEvent.click(screen.getByRole("button", { name: /renew this proof/i }));
+    fireEvent.click(await screen.findByRole("button", { name: /renew this proof/i }));
 
-    await waitFor(() => {
-      expect(screen.getByText(/same proof type/i)).toBeInTheDocument();
-    });
+    expect(await screen.findByRole("alert")).toHaveTextContent(/same proof type/i);
+    expect(mockedStore.completeRenewalIntent).not.toHaveBeenCalled();
     expect(onRenewed).not.toHaveBeenCalled();
   });
 
-  it("shows an already-renewed message and hides the Renew button once a successor exists (duplicate-submission prevention)", () => {
-    const proof = makeProof();
-    recordRenewal(USER_ID, proof.id, "proof-2");
+  it("cancels an open server renewal intent", async () => {
+    const openIntent = makeRenewalIntent();
+    mockedStore.getProofLineage.mockResolvedValue(makeLineageRecord({ activeIntent: openIntent }));
+    mockedStore.cancelRenewalIntent.mockResolvedValue(
+      makeRenewalIntent({
+        status: "CANCELLED",
+        version: 2,
+        cancelledAt: "2026-01-01T00:05:00.000Z",
+      }),
+    );
 
     render(
       <ProofRenewalAction
-        userId={USER_ID}
-        predecessor={proof}
-        callerIssuerId={ISSUER_ID}
+        tenantId={TEST_TENANT_ID}
+        token="tok-1"
+        predecessor={makeProofItem()}
+        callerIssuerId={TEST_ISSUER_ID}
         onCreateSuccessor={jest.fn()}
         onRenewed={jest.fn()}
       />,
     );
 
-    expect(screen.queryByRole("button", { name: /renew this proof/i })).not.toBeInTheDocument();
-    expect(screen.getByText(/already renewed/i)).toBeInTheDocument();
+    const cancelButton = await screen.findByRole("button", { name: /cancel pending renewal/i });
+    fireEvent.click(cancelButton);
+
+    await waitFor(() =>
+      expect(mockedStore.cancelRenewalIntent).toHaveBeenCalledWith(
+        TEST_TENANT_ID,
+        openIntent,
+        expect.anything(),
+      ),
+    );
+    expect(await screen.findByRole("button", { name: /renew this proof/i })).toBeEnabled();
   });
 
-  it("surfaces cancellation/failure from onCreateSuccessor as an error, without crashing (cancellation case)", async () => {
-    const proof = makeProof();
-    const onCreateSuccessor = jest.fn().mockRejectedValue(new Error("User cancelled signing"));
+  it("fails closed on 403 authorization error and expired server intent", async () => {
+    mockedStore.getProofLineage.mockRejectedValueOnce(
+      new ApiError({ message: "Forbidden", status: 403 }),
+    );
 
-    render(
+    const { rerender } = render(
       <ProofRenewalAction
-        userId={USER_ID}
-        predecessor={proof}
-        callerIssuerId={ISSUER_ID}
-        onCreateSuccessor={onCreateSuccessor}
+        tenantId={TEST_TENANT_ID}
+        token="tok-1"
+        predecessor={makeProofItem()}
+        callerIssuerId={TEST_ISSUER_ID}
+        onCreateSuccessor={jest.fn()}
         onRenewed={jest.fn()}
       />,
     );
 
-    fireEvent.click(screen.getByRole("button", { name: /renew this proof/i }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(/not authorized/i);
+    expect(screen.getByRole("button", { name: /renew this proof/i })).toBeDisabled();
 
-    await waitFor(() => {
-      expect(screen.getByText("User cancelled signing")).toBeInTheDocument();
-    });
+    mockedStore.getProofLineage.mockResolvedValueOnce(
+      makeLineageRecord({
+        activeIntent: makeRenewalIntent({ expiresAt: "2020-01-01T00:00:00.000Z" }),
+      }),
+    );
+    rerender(
+      <ProofRenewalAction
+        tenantId={TEST_TENANT_ID}
+        token="tok-2"
+        predecessor={makeProofItem()}
+        callerIssuerId={TEST_ISSUER_ID}
+        onCreateSuccessor={jest.fn()}
+        onRenewed={jest.fn()}
+      />,
+    );
+
+    expect(await screen.findByText(/pending renewal intent has expired/i)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /renew this proof/i })).toBeDisabled();
   });
 });
