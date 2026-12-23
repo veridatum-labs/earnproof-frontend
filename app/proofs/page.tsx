@@ -93,6 +93,19 @@ export default function CreateProofPage() {
               Create Employer Proof →
             </div>
           </Link>
+
+          <Link
+            href="/proofs/policy-comparison"
+            className="block rounded-lg border border-white/10 bg-white/[0.04] p-6 hover:bg-white/[0.06] transition"
+          >
+            <h2 className="text-xl font-semibold text-white">Policy Comparison Workbench</h2>
+            <p className="mt-2 text-sm leading-6 text-slate-300">
+              Compare two proof policy versions by authorization, disclosure, expiry, revocation, contract, and verification semantics.
+            </p>
+            <div className="mt-4 text-xs font-semibold text-cyan-300">
+              Compare Policies →
+            </div>
+          </Link>
         </div>
         <ProofErrorBoundary>
           <CreateProofFlow />
