@@ -677,3 +677,74 @@ export interface PrivacyRequestResult {
   summary: string;
   auditRef: string;
 }
+
+export interface SecurityIncidentTimelineEvent {
+  id: string;
+  at: string;
+  actor: string;
+  kind: "reported" | "triaged" | "containment" | "evidence" | "communication" | "status" | "closure";
+  summary: string;
+  referenceId: string | null;
+}
+
+export interface SecurityIncidentContainmentAction {
+  id: string;
+  label: string;
+  status: "pending" | "applied" | "failed";
+  updatedAt: string;
+}
+
+export interface SecurityIncidentEvidence {
+  id: string;
+  kind: "log" | "screenshot" | "transaction" | "identity" | "key" | "network" | "other";
+  sensitivity: "public" | "internal" | "restricted";
+  label: string;
+  reference: string | null;
+  collectedAt: string;
+}
+
+export interface SecurityIncidentCommunication {
+  status: "pending" | "drafted" | "published" | "updated" | "closed";
+  updatedAt: string;
+  reference: string | null;
+}
+
+export interface SecurityIncidentClosureReview {
+  state: "not-started" | "in-review" | "approved" | "rejected";
+  reviewerLabel: string | null;
+  reviewedAt: string | null;
+}
+
+export interface SecurityIncident {
+  id: string;
+  title: string;
+  severity: "SEV1" | "SEV2" | "SEV3" | "SEV4";
+  status: "open" | "investigating" | "contained" | "monitoring" | "resolved" | "closed";
+  version: number;
+  ownerId: string;
+  ownerLabel: string;
+  teamLabel: string;
+  openedAt: string;
+  updatedAt: string;
+  timeline: Array<SecurityIncidentTimelineEvent>;
+  containmentActions: Array<SecurityIncidentContainmentAction>;
+  evidence: Array<SecurityIncidentEvidence>;
+  communication: SecurityIncidentCommunication;
+  closureReview: SecurityIncidentClosureReview;
+  authorizedActions: Array<"acknowledge" | "contain" | "monitor" | "resolve" | "close">;
+}
+
+export interface SecurityIncidentReport {
+  incidents: Array<SecurityIncident>;
+  nextCursor: string | null;
+}
+
+export interface SecurityIncidentTransitionRequest {
+  action: "acknowledge" | "contain" | "monitor" | "resolve" | "close";
+  expectedVersion: number;
+}
+
+export interface SecurityIncidentTransitionResult {
+  transitionId: string;
+  incident: SecurityIncident;
+}

@@ -27,7 +27,7 @@ const navigationItems = [
   {
     name: "Security",
     href: "/settings/security",
-    description: "Monitor security posture and manage security checks across your organization",
+    description: "Monitor security posture, incident response, and manage security checks across your organization",
   },
   {
     name: "Trusted Sources",

@@ -5,6 +5,7 @@ import { PageHeading } from "@/components/common/page-heading";
 import { pageContainer } from "@/components/common/production-ui";
 import { PublicShell } from "@/components/layout/public-shell";
 import { StepUpDialog } from "@/components/auth/step-up-dialog";
+import { IncidentResponseWorkspace } from "@/components/incidents/incident-response-workspace";
 
 export default function SecurityPage() {
   const [showStepUpDialog, setShowStepUpDialog] = useState(false);
@@ -23,7 +24,7 @@ export default function SecurityPage() {
       <div className={pageContainer}>
         <PageHeading
           title="Security Settings"
-          description="Manage your account security and authentication preferences."
+          description="Review security incidents and manage your account security and authentication preferences."
         />
 
         <section className="rounded-lg border border-white/10 bg-white/[0.04] p-6">
@@ -39,9 +40,11 @@ export default function SecurityPage() {
             Revoke all sessions
           </button>
           <p className="mt-3 text-xs text-slate-400">
-            This will log you out from all devices. You'll need to sign in again.
+            This will log you out from all devices. You&apos;ll need to sign in again.
           </p>
         </section>
+
+        <IncidentResponseWorkspace />
 
         {showStepUpDialog && (
           <StepUpDialog

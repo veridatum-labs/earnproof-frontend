@@ -888,5 +888,117 @@
     "routes": [
       "POST /privacy/requests/{requestId}/result"
     ]
+  },
+  {
+    "module": "lib/api/security-incidents.ts",
+    "schema": "SecurityIncidentReport",
+    "required": [
+      "incidents",
+      "nextCursor"
+    ],
+    "routes": [
+      "GET /security-incidents"
+    ]
+  },
+  {
+    "module": "lib/api/security-incidents.ts",
+    "schema": "SecurityIncident",
+    "required": [
+      "id",
+      "title",
+      "severity",
+      "status",
+      "version",
+      "ownerId",
+      "ownerLabel",
+      "teamLabel",
+      "openedAt",
+      "updatedAt",
+      "timeline",
+      "containmentActions",
+      "evidence",
+      "communication",
+      "closureReview",
+      "authorizedActions"
+    ],
+    "enums": {
+      "severity": [
+        "SEV1",
+        "SEV2",
+        "SEV3",
+        "SEV4"
+      ],
+      "status": [
+        "open",
+        "investigating",
+        "contained",
+        "monitoring",
+        "resolved",
+        "closed"
+      ]
+    },
+    "routes": [
+      "GET /security-incidents"
+    ]
+  },
+  {
+    "module": "lib/api/security-incidents.ts",
+    "schema": "SecurityIncidentEvidence",
+    "required": [
+      "id",
+      "kind",
+      "sensitivity",
+      "label",
+      "reference",
+      "collectedAt"
+    ],
+    "enums": {
+      "kind": [
+        "log",
+        "screenshot",
+        "transaction",
+        "identity",
+        "key",
+        "network",
+        "other"
+      ],
+      "sensitivity": [
+        "public",
+        "internal",
+        "restricted"
+      ]
+    },
+    "routes": []
+  },
+  {
+    "module": "lib/api/security-incidents.ts",
+    "schema": "SecurityIncidentTransitionRequest",
+    "required": [
+      "action",
+      "expectedVersion"
+    ],
+    "enums": {
+      "action": [
+        "acknowledge",
+        "contain",
+        "monitor",
+        "resolve",
+        "close"
+      ]
+    },
+    "routes": [
+      "POST /security-incidents/{incidentId}/transitions"
+    ]
+  },
+  {
+    "module": "lib/api/security-incidents.ts",
+    "schema": "SecurityIncidentTransitionResult",
+    "required": [
+      "transitionId",
+      "incident"
+    ],
+    "routes": [
+      "POST /security-incidents/{incidentId}/transitions"
+    ]
   }
 ]

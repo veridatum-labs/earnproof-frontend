@@ -2858,6 +2858,107 @@
           "410": { "description": "Result or identity confirmation expired" }
         }
       }
+    },
+    "/security-incidents": {
+      "get": {
+        "tags": [
+          "security"
+        ],
+        "operationId": "listSecurityIncidents",
+        "description": "Versioned incident response workspace state scoped to the caller's organization. Returns severity, ownership, timeline, containment actions, role-redacted evidence references, communication status, closure review, and the transitions the server authorizes for this caller. Cursors are opaque (1 to 512 characters from A-Z a-z 0-9 _ - . = : ~).",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": { "type": "integer", "minimum": 1, "maximum": 50, "default": 25 }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": { "type": "string", "minLength": 1, "maxLength": 512 }
+          },
+          {
+            "name": "X-Request-Id",
+            "in": "header",
+            "required": false,
+            "schema": { "type": "string", "pattern": "^[0-9a-f]{32}$" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Security incident response workspace state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SecurityIncidentReport"
+                }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Error" },
+          "403": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/security-incidents/{incidentId}/transitions": {
+      "post": {
+        "tags": [
+          "security"
+        ],
+        "operationId": "transitionSecurityIncident",
+        "description": "Applies one server-authorized incident transition using optimistic concurrency. The server verifies the caller's role and the action's source status, rejects replay or stale expectedVersion with 409, requires an approved closure review before close, and returns the new snapshot with exactly the next version and an audit transitionId.",
+        "parameters": [
+          {
+            "name": "incidentId",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "pattern": "^[A-Za-z0-9_-]{1,64}$" }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": { "type": "string", "minLength": 16, "maxLength": 64 }
+          },
+          {
+            "name": "X-Request-Id",
+            "in": "header",
+            "required": false,
+            "schema": { "type": "string", "pattern": "^[0-9a-f]{32}$" }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SecurityIncidentTransitionRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Applied incident transition",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SecurityIncidentTransitionResult"
+                }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Error" },
+          "403": { "$ref": "#/components/responses/Error" },
+          "404": { "$ref": "#/components/responses/Error" },
+          "409": { "$ref": "#/components/responses/Error" },
+          "422": { "$ref": "#/components/responses/Error" }
+        }
+      }
     }
   },
   "components": {
@@ -5689,6 +5790,205 @@
           "sha256": { "type": "string", "nullable": true },
           "summary": { "type": "string" },
           "auditRef": { "type": "string" }
+        }
+      },
+      "SecurityIncidentTimelineEvent": {
+        "type": "object",
+        "required": [
+          "id",
+          "at",
+          "actor",
+          "kind",
+          "summary",
+          "referenceId"
+        ],
+        "properties": {
+          "id": { "type": "string", "pattern": "^[A-Za-z0-9_-]{1,64}$" },
+          "at": { "type": "string", "format": "date-time" },
+          "actor": { "type": "string", "maxLength": 64 },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "reported",
+              "triaged",
+              "containment",
+              "evidence",
+              "communication",
+              "status",
+              "closure"
+            ]
+          },
+          "summary": { "type": "string", "maxLength": 200 },
+          "referenceId": { "type": "string", "nullable": true, "pattern": "^[A-Za-z0-9_-]{1,64}$" }
+        }
+      },
+      "SecurityIncidentContainmentAction": {
+        "type": "object",
+        "required": [
+          "id",
+          "label",
+          "status",
+          "updatedAt"
+        ],
+        "properties": {
+          "id": { "type": "string", "pattern": "^[A-Za-z0-9_-]{1,64}$" },
+          "label": { "type": "string", "maxLength": 120 },
+          "status": { "type": "string", "enum": ["pending", "applied", "failed"] },
+          "updatedAt": { "type": "string", "format": "date-time" }
+        }
+      },
+      "SecurityIncidentEvidence": {
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "sensitivity",
+          "label",
+          "reference",
+          "collectedAt"
+        ],
+        "properties": {
+          "id": { "type": "string", "pattern": "^[A-Za-z0-9_-]{1,64}$" },
+          "kind": {
+            "type": "string",
+            "enum": ["log", "screenshot", "transaction", "identity", "key", "network", "other"]
+          },
+          "sensitivity": { "type": "string", "enum": ["public", "internal", "restricted"] },
+          "label": { "type": "string", "maxLength": 120 },
+          "reference": { "type": "string", "nullable": true, "maxLength": 128 },
+          "collectedAt": { "type": "string", "format": "date-time" }
+        }
+      },
+      "SecurityIncidentCommunication": {
+        "type": "object",
+        "required": [
+          "status",
+          "updatedAt",
+          "reference"
+        ],
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": ["pending", "drafted", "published", "updated", "closed"]
+          },
+          "updatedAt": { "type": "string", "format": "date-time" },
+          "reference": { "type": "string", "nullable": true, "maxLength": 128 }
+        }
+      },
+      "SecurityIncidentClosureReview": {
+        "type": "object",
+        "required": [
+          "state",
+          "reviewerLabel",
+          "reviewedAt"
+        ],
+        "properties": {
+          "state": {
+            "type": "string",
+            "enum": ["not-started", "in-review", "approved", "rejected"]
+          },
+          "reviewerLabel": { "type": "string", "nullable": true, "maxLength": 80 },
+          "reviewedAt": { "type": "string", "format": "date-time", "nullable": true }
+        }
+      },
+      "SecurityIncident": {
+        "type": "object",
+        "required": [
+          "id",
+          "title",
+          "severity",
+          "status",
+          "version",
+          "ownerId",
+          "ownerLabel",
+          "teamLabel",
+          "openedAt",
+          "updatedAt",
+          "timeline",
+          "containmentActions",
+          "evidence",
+          "communication",
+          "closureReview",
+          "authorizedActions"
+        ],
+        "properties": {
+          "id": { "type": "string", "pattern": "^[A-Za-z0-9_-]{1,64}$" },
+          "title": { "type": "string", "maxLength": 160 },
+          "severity": { "type": "string", "enum": ["SEV1", "SEV2", "SEV3", "SEV4"] },
+          "status": {
+            "type": "string",
+            "enum": ["open", "investigating", "contained", "monitoring", "resolved", "closed"]
+          },
+          "version": { "type": "integer", "minimum": 1 },
+          "ownerId": { "type": "string", "pattern": "^[A-Za-z0-9_-]{1,64}$" },
+          "ownerLabel": { "type": "string", "maxLength": 80 },
+          "teamLabel": { "type": "string", "maxLength": 80 },
+          "openedAt": { "type": "string", "format": "date-time" },
+          "updatedAt": { "type": "string", "format": "date-time" },
+          "timeline": {
+            "type": "array",
+            "maxItems": 100,
+            "items": { "$ref": "#/components/schemas/SecurityIncidentTimelineEvent" }
+          },
+          "containmentActions": {
+            "type": "array",
+            "maxItems": 25,
+            "items": { "$ref": "#/components/schemas/SecurityIncidentContainmentAction" }
+          },
+          "evidence": {
+            "type": "array",
+            "maxItems": 50,
+            "items": { "$ref": "#/components/schemas/SecurityIncidentEvidence" }
+          },
+          "communication": { "$ref": "#/components/schemas/SecurityIncidentCommunication" },
+          "closureReview": { "$ref": "#/components/schemas/SecurityIncidentClosureReview" },
+          "authorizedActions": {
+            "type": "array",
+            "maxItems": 5,
+            "items": {
+              "type": "string",
+              "enum": ["acknowledge", "contain", "monitor", "resolve", "close"]
+            }
+          }
+        }
+      },
+      "SecurityIncidentReport": {
+        "type": "object",
+        "required": [
+          "incidents",
+          "nextCursor"
+        ],
+        "properties": {
+          "incidents": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/SecurityIncident" }
+          },
+          "nextCursor": { "type": "string", "nullable": true }
+        }
+      },
+      "SecurityIncidentTransitionRequest": {
+        "type": "object",
+        "required": [
+          "action",
+          "expectedVersion"
+        ],
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": ["acknowledge", "contain", "monitor", "resolve", "close"]
+          },
+          "expectedVersion": { "type": "integer", "minimum": 1 }
+        }
+      },
+      "SecurityIncidentTransitionResult": {
+        "type": "object",
+        "required": [
+          "transitionId",
+          "incident"
+        ],
+        "properties": {
+          "transitionId": { "type": "string", "pattern": "^[A-Za-z0-9_-]{1,64}$" },
+          "incident": { "$ref": "#/components/schemas/SecurityIncident" }
         }
       }
     }
